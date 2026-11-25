@@ -16,8 +16,9 @@ function getSecret(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
-export async function createSession(username: string, role: UserRole = "CLIENT") {
+export async function createSession(username: string, role: UserRole = "CLIENT", userId?: string) {
   return new SignJWT({ username, role })
+    .setSubject(userId ?? "")
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("8h")
@@ -43,6 +44,7 @@ export async function verifySession(token?: string) {
     return {
       username: payload.username,
       role: payload.role as UserRole,
+      userId: payload.sub || null,
     };
   } catch {
     return null;

@@ -1,5 +1,16 @@
 # PCMaker
 
+## Aktualizacja: API zgłoszeń serwisowych
+
+Formularz `/serwis` umożliwia wysłanie zgłoszenia do Data Connect po zalogowaniu
+na konto z bazy. Dostępne są `GET /api/v1/service-types` oraz chroniony
+`POST /api/v1/service-tickets`. Po aktualizacji zaloguj się ponownie, aby sesja
+zawierała identyfikator użytkownika. W bazie musi istnieć aktywny typ usługi.
+
+Kontrakt, konfiguracja i ograniczenia: [API zgłoszeń](docs/service-tickets-api.md).
+Poniższy opis pierwszego przyrostu jest historyczny w zakresie
+logowania i formularza serwisowego; instrukcje uruchomienia pozostają aktualne.
+
 PCMaker łączy konfigurator komputerów z przygotowaniem zgłoszenia serwisowego. Pierwszy przyrost jest frontendowym szkieletem Next.js: można ręcznie opisać podzespoły, sprawdzić podstawowe zależności socket/DDR oraz zapisać wersję roboczą lokalnie w przeglądarce. Formularz serwisowy działa tak samo i nie udaje wysłanego zgłoszenia.
 
 Źródła ofert sklepów, logowanie i baza danych nie są jeszcze podłączone. Aplikacja celowo nie pokazuje przykładowych cen ani fikcyjnych sklepów. Stan integracji jest dostępny pod `GET /api/v1/integrations`, a `GET /api/v1/offers` zwraca `503 source_not_configured` do czasu uzyskania prawdziwego dostępu do API. Kontrakty opisano w [docs/api-contract.md](docs/api-contract.md).

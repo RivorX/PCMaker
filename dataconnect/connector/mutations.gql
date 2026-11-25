@@ -30,8 +30,9 @@ mutation CreateUser(
 }
 
 # Utworzenie nowego zgłoszenia serwisowego.
-# Przekazany clientId nie może być podstawą autoryzacji, dlatego operacja jest
-# zablokowana dla SDK klienta do czasu migracji na auth.uid.
+# Operacja dostępna wyłącznie dla serwera. POST /api/v1/service-tickets
+# ustala clientId na podstawie podpisanej sesji i aktualnego konta w bazie.
+# Nie odblokowuj tej mutacji dla SDK przeglądarki.
 mutation CreateServiceTicket(
   $ticketNumber: String!
   $clientId: UUID!

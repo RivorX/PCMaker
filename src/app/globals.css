@@ -153,6 +153,8 @@ label input::placeholder, label textarea::placeholder { color: #b3bec8; }
 .service-layout { grid-template-columns: minmax(0, 1.5fr) minmax(290px, .78fr); }
 .service-form-card form { display: grid; gap: 18px; margin-top: 25px; }
 .service-form-card .form-grid { margin-top: 0; }
+.service-fields { display: grid; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.service-field-error { color: #a32929; font-size: 12px; font-weight: 400; }
 .service-form-card textarea { min-height: 145px; }
 .field-counter { position: absolute; right: 11px; bottom: 10px; color: #a1adb9; font-size: 9px; font-weight: 400; }
 .priority-list { margin-top: 19px; }

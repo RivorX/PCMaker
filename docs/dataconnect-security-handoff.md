@@ -1,5 +1,11 @@
 # Data Connect — stan zabezpieczeń i dalsza integracja
 
+> Aktualizacja: zgłoszenia są tworzone przez chroniony endpoint Next.js i Firebase
+> Admin SDK, z identyfikatorem użytkownika w sesji JWT. Migracja na `auth.uid`
+> opisana poniżej pozostaje alternatywą dla bezpośredniego dostępu z przeglądarki,
+> nie warunkiem obecnego API. Logowanie używa `GetUserByEmail` i sprawdza hash hasła.
+> Aktualny kontrakt: [API zgłoszeń](service-tickets-api.md).
+
 ## Co zostało zmienione
 
 - `ListComponents` ma prawidłową składnię: selekcja `components { ... }` jest

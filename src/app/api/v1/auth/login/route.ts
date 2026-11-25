@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import type { GetUserByEmailData, GetUserByEmailVariables } from "@pcmaker/dataconnect";
 import {
   createSession,
   SESSION_COOKIE,
@@ -7,15 +8,6 @@ import {
 } from "@/lib/auth";
 import { adminDataConnect } from "@/lib/firebase-admin";
 import bcrypt from "bcryptjs";
-
-type GetUserByEmailData = {
-  users: Array<{
-    email: string;
-    password: string;
-    role: string;
-    isActive: boolean;
-  }>;
-};
 
 export async function POST(request: Request) {
   if (!process.env.SESSION_SECRET) {
@@ -71,7 +63,7 @@ export async function POST(request: Request) {
     const { data: queryData } =
       await adminDataConnect.executeQuery<
         GetUserByEmailData,
-        { email: string }
+        GetUserByEmailVariables
       >("GetUserByEmail", { email: identifier.toLowerCase() });
 
     const user = queryData.users?.[0];
@@ -98,7 +90,7 @@ export async function POST(request: Request) {
       );
     }
 
-    return issueSession(user.email, user.role as UserRole);
+    return issueSession(user.email, user.role as UserRole, user.id);
   } catch (error) {
     console.error("Błąd logowania:", error);
     return Response.json(
@@ -108,9 +100,9 @@ export async function POST(request: Request) {
   }
 }
 
-async function issueSession(username: string, role: UserRole) {
+async function issueSession(username: string, role: UserRole, userId?: string) {
   try {
-    const token = await createSession(username, role);
+    const token = await createSession(username, role, userId);
     const cookieStore = await cookies();
 
     cookieStore.set(SESSION_COOKIE, token, {

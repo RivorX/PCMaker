@@ -1,3 +1,4 @@
+import "server-only";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getDataConnect } from "firebase-admin/data-connect";
 

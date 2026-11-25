@@ -19,6 +19,7 @@ export async function GET() {
     user: {
       username: session.username,
       role: session.role,
+      id: session.userId,
     },
   });
 }
