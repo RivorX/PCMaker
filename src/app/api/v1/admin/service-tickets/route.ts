@@ -1,5 +1,5 @@
-import type { ListAllServiceTicketsData, ListAllServiceTicketsVariables } from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+import type { ListAllServiceTicketsData, ListAllServiceTicketsVariables } from "@/lib/tickets-generated";
+import { ticketDataConnect } from "@/lib/firebase-admin";
 import { failure, readTicketFilters, readTicketPagination, requireServiceAdmin } from "@/lib/service-api";
 import { ticketSummary } from "@/lib/service-tickets";
 import type { ServiceTicketsResponse } from "@/types/api";
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     const filters = readTicketFilters(params);
     if (filters instanceof Response) return filters;
     const { page, limit, offset } = pagination;
-    const { data } = await adminDataConnect.executeQuery<ListAllServiceTicketsData, ListAllServiceTicketsVariables>(
+    const { data } = await ticketDataConnect.executeQuery<ListAllServiceTicketsData, ListAllServiceTicketsVariables>(
       "ListAllServiceTickets", { ...filters, limit: limit + 1, offset });
     return Response.json({
       data: data.serviceTickets.slice(0, limit).map((ticket) => ({ ...ticketSummary(ticket), technician: ticket.technician ?? null })),

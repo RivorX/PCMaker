@@ -23,13 +23,13 @@ lokalną bazę i dane przykładowe. Poniższe wymagania dotyczą środowiska zda
 - Ponowne logowanie po aktualizacji: nowe sesje zawierają `User.id` w podpisanym polu JWT `sub`.
   Starsze sesje nadal działają w aplikacji, ale nie pozwalają tworzyć zgłoszeń.
 
-Lista zmienia sygnaturę istniejącej operacji `ListServiceTickets`. SDK w repozytorium
+Operacje zgłoszeń korzystają z konektora `service-tickets`. Logowanie, rejestracja i katalog usług pozostają na współdzielonym konektorze `default`. Przy różnych wersjach innych modułów CLI może zgłosić niezgodność. Sprawdź zakres zmian przed wdrożeniem, nie wymuszaj wdrożenia całej usługi. SDK w repozytorium
 zostało wygenerowane ponownie. Nie ma zmian schematu bazy. Samo zbudowanie aplikacji
 nie wdraża konektora do Firebase. Przed użyciem listy i szczegółów w środowisku zdalnym wdróż
 aktualną wersję konektora (polecenie wykonuje zdalne wdrożenie):
 
 ```powershell
-firebase deploy --only dataconnect:pcmaker-service:default --project pcmaker-b0b0a
+npx firebase deploy --only dataconnect:pcmaker-service:service-tickets --project pcmaker-b0b0a
 ```
 
 Administrator logujący się przez `ADMIN_USERNAME` / `ADMIN_PASSWORD` pozostaje

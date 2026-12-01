@@ -27,7 +27,13 @@ PCMaker łączy konfigurator komputerów z przygotowaniem zgłoszenia serwisoweg
 
 ## Uruchomienie
 
-### Lokalna baza do testów — emulator Data Connect
+### Testowanie panelu ze wspólną bazą Firebase
+
+Na komputerze testera użyj Node.js 24 i wykonaj `npm ci`. Przygotuj własny `.env.local` według `.env.example`: ustaw identyfikatory projektu na `pcmaker-b0b0a`, konfigurację aplikacji Web Firebase, własny losowy `SESSION_SECRET` (minimum 32 znaki) i ścieżkę do własnych poświadczeń serwerowych z dostępem do Data Connect. Zostaw zmienne emulatora nieustawione. Uruchom `npm run dev` i otwórz <http://localhost:3000>. W tym wariancie zgłoszenia trafiają do wspólnej bazy.
+
+Zaloguj się aktywnym kontem z bazy. W projekcie współdzielonym nowe konto wymaga aktywacji. Do sprawdzenia kolejki i nadzoru potrzebne są aktywne konta z odpowiednimi rolami. Klient korzysta z `/serwis`, serwisant z `/serwis/praca`, a administrator z `/admin/zgloszenia`. Do testu wybierz usługę **Diagnostyka testowa** (0 zł). Konta demonstracyjne opisane niżej istnieją tylko w emulatorze. Tester nie wdraża konektora.
+
+### Opcjonalna lokalna baza — emulator Data Connect
 
 Po `npm install` uruchom w pierwszym terminalu:
 

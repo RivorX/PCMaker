@@ -8,4 +8,4 @@ schema:
       database: "fdcdb"
       cloudSql:
         instanceId: "pcmaker-instance"
-connectorDirs: ["./connector"]
+connectorDirs: ["./connector", "./service-tickets"]

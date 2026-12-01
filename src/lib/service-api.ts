@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, verifySession, type UserRole } from "@/lib/auth";
 import { adminDataConnect } from "@/lib/firebase-admin";
 import { isServiceStaff, isTicketStatus } from "@/lib/service-ticket-workflow";
-import { TicketStatus } from "@pcmaker/dataconnect";
+import { TicketStatus } from "@/lib/tickets-generated";
 import type { ServiceApiError } from "@/types/api";
 
 export function failure(status: number, error: string, message: string, fields?: Record<string, string>) {

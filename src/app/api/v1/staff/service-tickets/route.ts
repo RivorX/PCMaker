@@ -1,5 +1,5 @@
-import type { ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables, ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables } from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+import type { ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables, ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables } from "@/lib/tickets-generated";
+import { ticketDataConnect } from "@/lib/firebase-admin";
 import { failure, readTicketPagination, readTicketFilters, requireServiceStaff } from "@/lib/service-api";
 import { ticketSummary } from "@/lib/service-tickets";
 import type { ServiceTicketsResponse } from "@/types/api";
@@ -21,9 +21,9 @@ export async function GET(request: Request) {
     }
     const { page, limit, offset } = pagination;
     const { data } = view === "available"
-      ? await adminDataConnect.executeQuery<ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables>(
+      ? await ticketDataConnect.executeQuery<ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables>(
         "ListAvailableServiceTickets", { limit: limit + 1, offset, ...filters })
-      : await adminDataConnect.executeQuery<ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables>(
+      : await ticketDataConnect.executeQuery<ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables>(
         "ListAssignedServiceTickets", { technicianId: user.id, limit: limit + 1, offset, ...filters });
     if (data.serviceTickets.some((ticket) => view === "available"
       ? ticket.status !== "NEW" || ticket.technicianId !== null

@@ -1,12 +1,12 @@
+import type { ListServiceTypesData } from "@pcmaker/dataconnect";
 import { randomBytes } from "node:crypto";
 import type {
   CreateServiceTicketData,
   CreateServiceTicketVariables,
-  ListServiceTypesData,
   ListServiceTicketsData,
   ListServiceTicketsVariables,
-} from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+} from "@/lib/tickets-generated";
+import { adminDataConnect, ticketDataConnect } from "@/lib/firebase-admin";
 import { checkServiceWrite, failure, readServiceJson, readTicketPagination, readTicketFilters, requireServiceUser } from "@/lib/service-api";
 import { validateServiceTicket } from "@/lib/service-ticket-validation";
 import { ticketSummary } from "@/lib/service-tickets";
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     const filters = readTicketFilters(params);
     if (filters instanceof Response) return filters;
     const { page, limit, offset } = pagination;
-    const { data } = await adminDataConnect.executeQuery<ListServiceTicketsData, ListServiceTicketsVariables>(
+    const { data } = await ticketDataConnect.executeQuery<ListServiceTicketsData, ListServiceTicketsVariables>(
       "ListServiceTickets", { clientId: user.id, limit: limit + 1, offset, ...filters }
     );
     // Fail closed if an older connector without owner filtering is still deployed.
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
 
     // 96 random bits; the database UNIQUE constraint is the final safeguard.
     const ticketNumber = `SRV-${randomBytes(12).toString("hex").toUpperCase()}`;
-    const { data } = await adminDataConnect.executeMutation<
+    const { data } = await ticketDataConnect.executeMutation<
       CreateServiceTicketData,
       CreateServiceTicketRequest & Pick<CreateServiceTicketVariables, "clientId" | "ticketNumber">
     >("CreateServiceTicket", {

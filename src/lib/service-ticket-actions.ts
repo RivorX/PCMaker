@@ -2,8 +2,8 @@ import "server-only";
 import { TicketStatus, type AssignServiceTicketData, type AssignServiceTicketVariables,
   type CancelOwnServiceTicketData, type CancelOwnServiceTicketVariables,
   type GetServiceStaffData, type GetServiceStaffVariables,
-  type UpdateServiceTicketCostsData, type UpdateServiceTicketCostsVariables } from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+  type UpdateServiceTicketCostsData, type UpdateServiceTicketCostsVariables } from "@/lib/tickets-generated";
+import { ticketDataConnect } from "@/lib/firebase-admin";
 import { checkServiceWrite, failure, isTicketConflict, readServiceJson, requireServiceAdmin, requireServiceUser } from "@/lib/service-api";
 import { canAssignTicket, canCancelTicket, canEditTicketCosts, canReadTicket, getServiceTicket } from "@/lib/service-tickets";
 import { normalizeTicketUuid } from "@/lib/service-ticket-validation";
@@ -40,7 +40,7 @@ export async function updateTicket(request: Request, rawId: string, action: Acti
     if (action === "cancel") {
       if (ticket.clientId !== user.id) return failure(403, "forbidden", "Możesz anulować tylko własne zgłoszenie.");
       if (!canCancelTicket(ticket, user)) return conflict();
-      await adminDataConnect.executeMutation<CancelOwnServiceTicketData, CancelOwnServiceTicketVariables>(
+      await ticketDataConnect.executeMutation<CancelOwnServiceTicketData, CancelOwnServiceTicketVariables>(
         "CancelOwnServiceTicket", { id, clientId: user.id });
     } else {
       if (action === "assignment" ? !canAssignTicket(ticket, user) : !canEditTicketCosts(ticket, user)) {
@@ -54,12 +54,12 @@ export async function updateTicket(request: Request, rawId: string, action: Acti
       if (action === "assignment") {
         const technicianId = typeof body.technicianId === "string" ? normalizeTicketUuid(body.technicianId) : null;
         if (!technicianId) return failure(400, "validation_error", "Wybierz pracownika.");
-        const { data } = await adminDataConnect.executeQuery<GetServiceStaffData, GetServiceStaffVariables>("GetServiceStaff", { id: technicianId });
+        const { data } = await ticketDataConnect.executeQuery<GetServiceStaffData, GetServiceStaffVariables>("GetServiceStaff", { id: technicianId });
         const target = data.users[0];
         if (!target) return failure(400, "validation_error", "Wybrane konto nie jest aktywnym pracownikiem serwisu.");
         if (target.id === ticket.technicianId) return failure(400, "no_change", "Ten pracownik jest już przypisany.");
         const previous = ticket.technician ? `${ticket.technician.firstName} ${ticket.technician.lastName}` : "brak przypisania";
-        await adminDataConnect.executeMutation<AssignServiceTicketData, AssignServiceTicketVariables>("AssignServiceTicket", {
+        await ticketDataConnect.executeMutation<AssignServiceTicketData, AssignServiceTicketVariables>("AssignServiceTicket", {
           id, technicianId: target.id, actorId: user.id, oldStatus: ticket.status,
           newStatus: ticket.status === "NEW" ? TicketStatus.ACCEPTED : ticket.status, ...version,
           comment: `Przypisanie pracownika: ${previous} → ${target.firstName} ${target.lastName}.`,
@@ -71,7 +71,7 @@ export async function updateTicket(request: Request, rawId: string, action: Acti
         if (body.estimatedCost === (ticket.estimatedCost ?? null) && body.finalCost === (ticket.finalCost ?? null)) {
           return failure(400, "no_change", "Wycena nie została zmieniona.");
         }
-        await adminDataConnect.executeMutation<UpdateServiceTicketCostsData, UpdateServiceTicketCostsVariables>("UpdateServiceTicketCosts", {
+        await ticketDataConnect.executeMutation<UpdateServiceTicketCostsData, UpdateServiceTicketCostsVariables>("UpdateServiceTicketCosts", {
           id, actorId: user.id, status: ticket.status, estimatedCost: body.estimatedCost, finalCost: body.finalCost, ...version,
           comment: `Zmiana wyceny. Koszt szacunkowy: ${price(ticket.estimatedCost)} → ${price(body.estimatedCost)}. Koszt końcowy: ${price(ticket.finalCost)} → ${price(body.finalCost)}.`,
         });

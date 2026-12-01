@@ -1,11 +1,11 @@
+import type { ListServiceTypesData } from "@pcmaker/dataconnect";
 import type {
   CreateServiceTicketVariables,
   GetServiceTicketByIdData,
-  ListServiceTypesData,
   ListServiceTicketsData,
   TicketStatus as DataConnectTicketStatus,
   TicketPriority as DataConnectTicketPriority,
-} from "@pcmaker/dataconnect";
+} from "@/lib/tickets-generated";
 
 export type IntegrationState = "configured" | "not_configured";
 

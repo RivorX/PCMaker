@@ -1,5 +1,5 @@
-import type { ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables } from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+import type { ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables } from "@/lib/tickets-generated";
+import { ticketDataConnect } from "@/lib/firebase-admin";
 import { checkServiceWrite, failure, isTicketConflict, readServiceJson, requireServiceStaff } from "@/lib/service-api";
 import { normalizeTicketUuid } from "@/lib/service-ticket-validation";
 import { isTicketStatus, nextTicketStatuses } from "@/lib/service-ticket-workflow";
@@ -36,7 +36,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!nextTicketStatuses(ticket.status).includes(body.status)) {
       return failure(400, "invalid_transition", "Ta zmiana statusu nie jest dozwolona.");
     }
-    await adminDataConnect.executeMutation<ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables>(
+    await ticketDataConnect.executeMutation<ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables>(
       "ChangeServiceTicketStatus", {
         id, technicianId: user.id, oldStatus: ticket.status,
         newStatus: body.status as ChangeServiceTicketStatusVariables["newStatus"],

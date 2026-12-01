@@ -1,5 +1,5 @@
-import type { ClaimServiceTicketData, ClaimServiceTicketVariables } from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+import type { ClaimServiceTicketData, ClaimServiceTicketVariables } from "@/lib/tickets-generated";
+import { ticketDataConnect } from "@/lib/firebase-admin";
 import { checkServiceWrite, failure, isTicketConflict, readServiceJson, requireServiceStaff } from "@/lib/service-api";
 import { normalizeTicketUuid } from "@/lib/service-ticket-validation";
 
@@ -18,7 +18,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!input.body || typeof input.body !== "object" || Array.isArray(input.body) || Object.keys(input.body).length) {
       return failure(400, "invalid_request", "Prześlij pusty obiekt JSON. Pracownik jest ustalany z sesji.");
     }
-    await adminDataConnect.executeMutation<ClaimServiceTicketData, ClaimServiceTicketVariables>(
+    await ticketDataConnect.executeMutation<ClaimServiceTicketData, ClaimServiceTicketVariables>(
       "ClaimServiceTicket", { id, technicianId: user.id }
     );
     return Response.json({ data: { id, status: "ACCEPTED" } }, { headers: { "Cache-Control": "no-store" } });

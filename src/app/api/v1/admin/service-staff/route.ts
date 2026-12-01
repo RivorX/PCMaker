@@ -1,5 +1,5 @@
-import type { ListServiceStaffData, ListServiceStaffVariables } from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+import type { ListServiceStaffData, ListServiceStaffVariables } from "@/lib/tickets-generated";
+import { ticketDataConnect } from "@/lib/firebase-admin";
 import { failure, readTicketPagination, requireServiceAdmin } from "@/lib/service-api";
 import type { ServiceStaffResponse } from "@/types/api";
 
@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     const pagination = readTicketPagination(new URL(request.url).searchParams);
     if (pagination instanceof Response) return pagination;
     const { page, limit, offset } = pagination;
-    const { data } = await adminDataConnect.executeQuery<ListServiceStaffData, ListServiceStaffVariables>(
+    const { data } = await ticketDataConnect.executeQuery<ListServiceStaffData, ListServiceStaffVariables>(
       "ListServiceStaff", { limit: limit + 1, offset });
     return Response.json({ data: data.users.slice(0, limit), pagination: { page, limit, hasMore: data.users.length > limit } } satisfies ServiceStaffResponse,
       { headers: { "Cache-Control": "no-store" } });

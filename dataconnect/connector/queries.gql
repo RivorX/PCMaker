@@ -56,97 +56,6 @@ query ListServiceTypes @auth(level: PUBLIC, insecureReason: "Publicly accessible
   }
 }
 
-# Lista własnych zgłoszeń. Właściciela ustala wyłącznie chroniony endpoint
-# aplikacji na podstawie sesji; operacja nie jest dostępna dla SDK przeglądarki.
-query ListServiceTickets($statuses: [TicketStatus!], $number: String, $clientId: UUID!, $limit: Int! = 11, $offset: Int! = 0) @auth(level: NO_ACCESS) {
-  serviceTickets(
-    where: { clientId: { eq: $clientId }, status: { in: $statuses }, ticketNumber: { contains: $number } }
-    orderBy: [{ createdAt: DESC }, { id: DESC }]
-    limit: $limit
-    offset: $offset
-  ) {
-    id
-    clientId
-    serviceType { name }
-    ticketNumber
-    title
-    description
-    deviceName
-    deviceSerialNumber
-    priority
-    status
-    estimatedCost
-    finalCost
-    createdAt
-  }
-}
-
-# Szczegóły dla właściciela lub aktualnie przypisanego pracownika.
-query GetServiceTicketById($id: UUID!) @auth(level: NO_ACCESS) {
-  serviceTicket(id: $id) {
-    id
-    clientId
-    technicianId
-    technician { firstName lastName }
-    serviceType { name }
-    ticketNumber
-    title
-    description
-    deviceName
-    deviceSerialNumber
-    priority
-    status
-    estimatedCost
-    finalCost
-    createdAt
-    updatedAt
-    completedAt
-    history: ticketStatusHistories_on_ticket(orderBy: [{ changedAt: DESC }, { id: DESC }], limit: 51) {
-      id
-      oldStatus
-      newStatus
-      comment
-      changedAt
-      changedBy { firstName lastName }
-    }
-  }
-}
-
-# Kolejka pracowników: wyłącznie nowe zgłoszenia bez przypisanego technika.
-query ListAvailableServiceTickets($statuses: [TicketStatus!], $number: String, $limit: Int! = 11, $offset: Int! = 0) @auth(level: NO_ACCESS) {
-  serviceTickets(
-    where: { status: { eq: NEW, in: $statuses }, technicianId: { isNull: true }, ticketNumber: { contains: $number } }
-    orderBy: [{ createdAt: ASC }, { id: ASC }], limit: $limit, offset: $offset
-  ) {
-    id
-    technicianId
-    ticketNumber
-    title
-    deviceName
-    priority
-    status
-    createdAt
-    serviceType { name }
-  }
-}
-
-query ListAssignedServiceTickets($statuses: [TicketStatus!], $number: String, $technicianId: UUID!, $limit: Int! = 11, $offset: Int! = 0) @auth(level: NO_ACCESS) {
-  serviceTickets(
-    where: { technicianId: { eq: $technicianId }, status: { in: $statuses }, ticketNumber: { contains: $number } }
-    orderBy: [{ updatedAt: DESC }, { id: DESC }], limit: $limit, offset: $offset
-  ) {
-    id
-    technicianId
-    ticketNumber
-    title
-    deviceName
-    priority
-    status
-    createdAt
-    serviceType { name }
-  }
-}
-
 # Pobranie publicznych konfiguracji PC
 query ListPublicConfigurations @auth(level: PUBLIC, insecureReason: "Publicly accessible PC configurations.") {
   pcConfigurations(where: { isPublic: { eq: true } }, orderBy: [{ createdAt: DESC }]) {
@@ -171,25 +80,5 @@ query GetUserByEmail($email: String!) @auth(level: NO_ACCESS) {
     password   
     role
     isActive
-  }
-}
-
-# Nadzór administratora. Dostęp sprawdza aktualne konto w API.
-query ListAllServiceTickets($statuses: [TicketStatus!], $number: String, $limit: Int! = 11, $offset: Int! = 0) @auth(level: NO_ACCESS) {
-  serviceTickets(where: { status: { in: $statuses }, ticketNumber: { contains: $number } },
-    orderBy: [{ createdAt: DESC }, { id: DESC }], limit: $limit, offset: $offset) {
-    id ticketNumber title deviceName priority status createdAt serviceType { name }
-    technician { firstName lastName }
-  }
-}
-query ListServiceStaff($limit: Int! = 51, $offset: Int! = 0) @auth(level: NO_ACCESS) {
-  users(where: { isActive: { eq: true }, role: { in: [TECHNICIAN, ADMIN] } },
-    orderBy: [{ lastName: ASC }, { firstName: ASC }, { id: ASC }], limit: $limit, offset: $offset) {
-    id firstName lastName email
-  }
-}
-query GetServiceStaff($id: UUID!) @auth(level: NO_ACCESS) {
-  users(where: { id: { eq: $id }, isActive: { eq: true }, role: { in: [TECHNICIAN, ADMIN] } }, limit: 1) {
-    id firstName lastName
   }
 }

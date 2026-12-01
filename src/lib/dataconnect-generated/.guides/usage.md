@@ -14,29 +14,11 @@ If a user is not using a supported framework, they can use the generated SDK dir
 Here's an example of how to use it with the first 5 operations:
 
 ```js
-import { createUser, createServiceTicket, claimServiceTicket, changeServiceTicketStatus, cancelOwnServiceTicket, assignServiceTicket, updateServiceTicketCosts, addTicketComment, createPcConfiguration, addConfigurationComponent } from '@pcmaker/dataconnect';
+import { createUser, addTicketComment, createPcConfiguration, addConfigurationComponent, listComponents, getComponentById, listServiceTypes, listPublicConfigurations, getUserByEmail } from '@pcmaker/dataconnect';
 
 
 // Operation CreateUser:  For variables, look at type CreateUserVars in ../index.d.ts
 const { data } = await CreateUser(dataConnect, createUserVars);
-
-// Operation CreateServiceTicket:  For variables, look at type CreateServiceTicketVars in ../index.d.ts
-const { data } = await CreateServiceTicket(dataConnect, createServiceTicketVars);
-
-// Operation ClaimServiceTicket:  For variables, look at type ClaimServiceTicketVars in ../index.d.ts
-const { data } = await ClaimServiceTicket(dataConnect, claimServiceTicketVars);
-
-// Operation ChangeServiceTicketStatus:  For variables, look at type ChangeServiceTicketStatusVars in ../index.d.ts
-const { data } = await ChangeServiceTicketStatus(dataConnect, changeServiceTicketStatusVars);
-
-// Operation CancelOwnServiceTicket:  For variables, look at type CancelOwnServiceTicketVars in ../index.d.ts
-const { data } = await CancelOwnServiceTicket(dataConnect, cancelOwnServiceTicketVars);
-
-// Operation AssignServiceTicket:  For variables, look at type AssignServiceTicketVars in ../index.d.ts
-const { data } = await AssignServiceTicket(dataConnect, assignServiceTicketVars);
-
-// Operation UpdateServiceTicketCosts:  For variables, look at type UpdateServiceTicketCostsVars in ../index.d.ts
-const { data } = await UpdateServiceTicketCosts(dataConnect, updateServiceTicketCostsVars);
 
 // Operation AddTicketComment:  For variables, look at type AddTicketCommentVars in ../index.d.ts
 const { data } = await AddTicketComment(dataConnect, addTicketCommentVars);
@@ -46,6 +28,21 @@ const { data } = await CreatePcConfiguration(dataConnect, createPcConfigurationV
 
 // Operation AddConfigurationComponent:  For variables, look at type AddConfigurationComponentVars in ../index.d.ts
 const { data } = await AddConfigurationComponent(dataConnect, addConfigurationComponentVars);
+
+// Operation ListComponents:  For variables, look at type ListComponentsVars in ../index.d.ts
+const { data } = await ListComponents(dataConnect, listComponentsVars);
+
+// Operation GetComponentById:  For variables, look at type GetComponentByIdVars in ../index.d.ts
+const { data } = await GetComponentById(dataConnect, getComponentByIdVars);
+
+// Operation ListServiceTypes:
+const { data } = await ListServiceTypes(dataConnect);
+
+// Operation ListPublicConfigurations:
+const { data } = await ListPublicConfigurations(dataConnect);
+
+// Operation GetUserByEmail:  For variables, look at type GetUserByEmailVars in ../index.d.ts
+const { data } = await GetUserByEmail(dataConnect, getUserByEmailVars);
 
 
 ```

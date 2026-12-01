@@ -1,11 +1,11 @@
 import "server-only";
-import type { GetServiceTicketByIdData, GetServiceTicketByIdVariables } from "@pcmaker/dataconnect";
-import { adminDataConnect } from "@/lib/firebase-admin";
+import type { GetServiceTicketByIdData, GetServiceTicketByIdVariables } from "@/lib/tickets-generated";
+import { ticketDataConnect } from "@/lib/firebase-admin";
 import { isServiceStaff, nextTicketStatuses } from "@/lib/service-ticket-workflow";
 import type { ServiceTicketDetailResponse, ServiceTicketSummary } from "@/types/api";
 
 export async function getServiceTicket(id: string) {
-  const { data } = await adminDataConnect.executeQuery<GetServiceTicketByIdData, GetServiceTicketByIdVariables>(
+  const { data } = await ticketDataConnect.executeQuery<GetServiceTicketByIdData, GetServiceTicketByIdVariables>(
     "GetServiceTicketById", { id }
   );
   return data.serviceTicket;
