@@ -13,6 +13,10 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resetToken, setResetToken] = useState("");
 
+  const [activationEmail, setActivationEmail] = useState("");
+  const [canResendActivation, setCanResendActivation] = useState(false);
+  const [isResendingActivation, setIsResendingActivation] = useState(false);
+
   const router = useRouter();
 
   useEffect(() => {
@@ -85,11 +89,50 @@ export default function LoginPage() {
   function changeMode(newMode: "login" | "register") {
     setMode(newMode);
     setMessage("");
+    setActivationEmail("");
+    setCanResendActivation(false);
   }
 
   function openForgotMode() {
     setMode("forgot");
     setMessage("");
+  }
+
+  async function handleResendActivation() {
+    if (!activationEmail || isResendingActivation) return;
+
+    setIsResendingActivation(true);
+    setMessage("");
+
+    try {
+      const response = await fetch("/api/v1/auth/resend-activation", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: activationEmail,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        setMessage(
+          result.error ?? "Nie udało się wysłać wiadomości. Spróbuj ponownie."
+        );
+        return;
+      }
+
+      setMessage(
+        result.message ??
+          "Jeśli konto wymaga aktywacji, wyślemy na podany adres wiadomość z linkiem."
+      );
+    } catch {
+      setMessage("Nie udało się połączyć z serwerem. Spróbuj ponownie.");
+    } finally {
+      setIsResendingActivation(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -117,6 +160,9 @@ export default function LoginPage() {
           return;
         }
 
+        setActivationEmail(email.toLowerCase());
+        setCanResendActivation(false);
+
         const response = await fetch("/api/v1/auth/register", {
           method: "POST",
           headers: {
@@ -133,10 +179,15 @@ export default function LoginPage() {
         const result = await response.json();
 
         if (!response.ok) {
+          if (response.status >= 500) {
+            setCanResendActivation(true);
+          }
+
           setMessage(result.error ?? "Nie udało się utworzyć konta.");
           return;
         }
 
+        setCanResendActivation(true);
         setMessage(
           "Konto zostało utworzone. Sprawdź swoją skrzynkę e-mail i aktywuj konto, aby móc się zalogować."
         );
@@ -229,6 +280,14 @@ export default function LoginPage() {
       const result = await response.json();
 
       if (!response.ok) {
+        if (result.code === "ACCOUNT_NOT_ACTIVATED") {
+          setActivationEmail(identifier.toLowerCase());
+          setCanResendActivation(true);
+        } else {
+          setActivationEmail("");
+          setCanResendActivation(false);
+        }
+
         setMessage(result.error ?? "Nieprawidłowy e-mail lub hasło.");
         return;
       }
@@ -236,6 +295,10 @@ export default function LoginPage() {
       router.replace(result.role === "ADMIN" ? "/admin" : "/home");
       router.refresh();
     } catch {
+      if (mode === "register") {
+        setCanResendActivation(true);
+      }
+
       setMessage("Nie udało się połączyć z serwerem. Spróbuj ponownie.");
     } finally {
       setIsSubmitting(false);
@@ -560,6 +623,29 @@ export default function LoginPage() {
                 <p className="auth-message" role="alert">
                   {message}
                 </p>
+              )}
+
+              {(isRegister || isLogin) && canResendActivation && (
+                <button
+                  type="button"
+                  className="auth-muted"
+                  onClick={handleResendActivation}
+                  disabled={isResendingActivation}
+                  style={{
+                    display: "block",
+                    marginTop: "12px",
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    cursor: isResendingActivation ? "wait" : "pointer",
+                    font: "inherit",
+                    opacity: isResendingActivation ? 0.6 : 1,
+                  }}
+                >
+                  {isResendingActivation
+                    ? "Wysyłanie..."
+                    : "Wyślij link aktywacyjny ponownie"}
+                </button>
               )}
             </form>
           )}

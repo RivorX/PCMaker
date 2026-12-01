@@ -15,6 +15,8 @@
   },
   "dependencies": {
     "@pcmaker/dataconnect": "file:src/lib/dataconnect-generated",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "bcryptjs": "^3.0.3",
     "firebase": "^13.1.0",
     "firebase-admin": "^14.5.1",

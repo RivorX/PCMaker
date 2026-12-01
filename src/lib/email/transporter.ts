@@ -14,14 +14,23 @@ function getTransporter() {
     throw new Error("Brakuje wymaganych zmiennych SMTP.");
   }
 
+  const port = Number(SMTP_PORT);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("Nieprawidłowy port SMTP.");
+  }
+
   return nodemailer.createTransport({
     host: SMTP_HOST,
-    port: Number(SMTP_PORT),
-    secure: false,
+    port,
+    secure: port === 465,
     auth: {
       user: SMTP_USER,
       pass: SMTP_PASSWORD,
     },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
 }
 
@@ -29,10 +38,12 @@ export async function sendEmail({
   to,
   subject,
   html,
+  text,
 }: {
   to: string;
   subject: string;
   html: string;
+  text?: string;
 }) {
   const transporter = getTransporter();
 
@@ -41,5 +52,6 @@ export async function sendEmail({
     to,
     subject,
     html,
+    ...(text ? { text } : {}),
   });
 }

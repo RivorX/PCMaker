@@ -61,14 +61,9 @@ export async function GET(request: Request) {
       return redirectToLogin("invalid");
     }
 
-    if (authToken.usedAt) {
-      return redirectToLogin("used");
-    }
-
-    if (new Date(authToken.expiresAt).getTime() <= Date.now()) {
-      return redirectToLogin("expired");
-    }
-
+    // Konto mogło zostać aktywowane wcześniej,
+    // np. gdy poprzednia próba nie zakończyła się
+    // poprawnym oznaczeniem tokenu jako wykorzystanego.
     if (authToken.user.isActive) {
       await adminDataConnect.executeMutation("InvalidateUserAuthTokens", {
         userId: authToken.user.id,
@@ -78,15 +73,26 @@ export async function GET(request: Request) {
       return redirectToLogin("success");
     }
 
+    if (authToken.usedAt) {
+      return redirectToLogin("used");
+    }
+
+    if (new Date(authToken.expiresAt).getTime() <= Date.now()) {
+      return redirectToLogin("expired");
+    }
+
+    // Najpierw aktywujemy konto.
+    await adminDataConnect.executeMutation("ActivateUser", {
+      id: authToken.user.id,
+    });
+
+    // Dopiero po aktywacji oznaczamy token jako wykorzystany.
     await adminDataConnect.executeMutation("MarkAuthTokenUsed", {
       id: authToken.id,
       usedAt: new Date().toISOString(),
     });
 
-    await adminDataConnect.executeMutation("ActivateUser", {
-      id: authToken.user.id,
-    });
-
+    // Unieważniamy pozostałe tokeny aktywacyjne użytkownika.
     await adminDataConnect.executeMutation("InvalidateUserAuthTokens", {
       userId: authToken.user.id,
       type: "ACTIVATION",

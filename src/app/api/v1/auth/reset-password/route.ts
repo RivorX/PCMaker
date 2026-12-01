@@ -1,6 +1,7 @@
 
 import { createHash } from "crypto";
 import { adminDataConnect } from "@/lib/firebase-admin";
+import { rateLimiters, getClientIp } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
 
 interface GetAuthTokenData {
@@ -24,6 +25,39 @@ interface GetAuthTokenVariables {
 
 export async function POST(request: Request) {
   try {
+    // Limit prób resetowania hasła z jednego adresu IP.
+    let ipLimit;
+
+    try {
+      ipLimit = await rateLimiters.resetPasswordIp.limit(
+        getClientIp(request)
+      );
+    } catch (error) {
+      console.error("Reset password rate limit error:", error);
+
+      return Response.json(
+        { error: "Usługa jest chwilowo niedostępna. Spróbuj ponownie później." },
+        { status: 503 }
+      );
+    }
+
+    if (!ipLimit.success) {
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((ipLimit.reset - Date.now()) / 1000)
+      );
+
+      return Response.json(
+        { error: "Zbyt wiele prób. Spróbuj ponownie później." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(retryAfter),
+          },
+        }
+      );
+    }
+
     const body = await request.json();
 
     const token =
@@ -95,9 +129,10 @@ export async function POST(request: Request) {
       password: hashedPassword,
     });
 
-    await adminDataConnect.executeMutation("MarkAuthTokenUsed", {
-      id: authToken.id,
-      usedAt: new Date().toISOString(),
+    // Unieważniamy wszystkie niewykorzystane tokeny resetowania hasła.
+    await adminDataConnect.executeMutation("InvalidateUserAuthTokens", {
+      userId: authToken.user.id,
+      type: "PASSWORD_RESET",
     });
 
     return Response.json({
@@ -108,7 +143,9 @@ export async function POST(request: Request) {
     console.error("Reset password error:", error);
 
     return Response.json(
-      { error: "Nie udało się zmienić hasła. Spróbuj ponownie później." },
+      {
+        error: "Nie udało się zmienić hasła. Spróbuj ponownie później.",
+      },
       { status: 500 }
     );
   }
