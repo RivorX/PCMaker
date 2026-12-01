@@ -1,5 +1,9 @@
 # API handoff — etap 01
 
+> Aktualizacja: tworzenie zgłoszeń i pobieranie typów usług opisano w
+> [API zgłoszeń serwisowych](service-tickets-api.md). Poniższy opis dotyczy
+> pierwotnych endpointów ofert i integracji; nie odzwierciedla aktualnego auth i zapisu zgłoszeń.
+
 Kontrakty poniżej opisują granicę aplikacji przed podłączeniem autoryzacji, bazy oraz źródła ofert. Endpointy nie zwracają fikcyjnych danych.
 
 ## `GET /api/v1/integrations`

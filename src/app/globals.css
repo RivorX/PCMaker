@@ -153,6 +153,47 @@ label input::placeholder, label textarea::placeholder { color: #b3bec8; }
 .service-layout { grid-template-columns: minmax(0, 1.5fr) minmax(290px, .78fr); }
 .service-form-card form { display: grid; gap: 18px; margin-top: 25px; }
 .service-form-card .form-grid { margin-top: 0; }
+.service-fields { display: grid; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.service-field-error { color: #a32929; font-size: 12px; font-weight: 400; }
+.service-ticket-list { padding: 27px; min-width: 0; }
+.ticket-list-hint { color: var(--muted); font-size: 12px; margin: 12px 0 20px; }
+.ticket-table-scroll { overflow-x: auto; }
+.ticket-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.ticket-table th, .ticket-table td { padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.ticket-table thead th { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.ticket-table tbody th { min-width: 200px; max-width: 340px; overflow-wrap: anywhere; }
+.ticket-table td { min-width: 120px; max-width: 260px; overflow-wrap: anywhere; }
+.ticket-table strong { color: var(--ink); }
+.ticket-table small { display: block; margin-top: 6px; color: var(--muted); font-size: 10px; font-weight: 400; }
+.ticket-status { display: inline-block; padding: 5px 8px; border-radius: 5px; background: #edf2f6; color: var(--navy); font-size: 11px; }
+.ticket-status-completed { background: #e6f4f2; color: #286961; }
+.ticket-status-cancelled { background: #fceeee; color: #a32929; }
+.ticket-status-waiting_for_parts { background: #fff5e5; color: #825f23; }
+.ticket-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 20px; font-size: 12px; }
+.ticket-details-link { display: block; border-radius: 3px; }
+.ticket-details-link strong { color: var(--teal-dark); text-decoration: underline; text-underline-offset: 3px; }
+.ticket-details-link:focus-visible { outline: 2px solid var(--teal); outline-offset: 5px; }
+.ticket-details { padding: 27px; min-width: 0; overflow-wrap: anywhere; }
+.ticket-detail-heading { align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.ticket-detail-heading h2 { line-height: 1.4; }
+.ticket-detail-heading .ticket-status { flex-shrink: 0; }
+.ticket-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; margin: 26px 0 0; }
+.ticket-detail-grid dt { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.ticket-detail-grid dd { margin: 0; font-size: 14px; line-height: 1.6; }
+.ticket-description { margin-top: 26px; padding: 22px 0; border-block: 1px solid var(--line); }
+.ticket-description h3 { font-size: 14px; margin: 0; }
+.ticket-description p { white-space: pre-wrap; line-height: 1.7; font-size: 14px; margin-bottom: 0; }
+.work-view-switch { display: flex; gap: 10px; flex-wrap: wrap; }
+.ticket-workflow, .ticket-history { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 22px; }
+.ticket-workflow h3, .ticket-history h3 { margin: 0 0 16px; font-size: 15px; }
+.ticket-workflow form { max-width: 600px; }
+.ticket-workflow textarea { min-height: 90px; }
+.ticket-history ol { list-style: none; padding: 0; margin: 0; }
+.ticket-history li { padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.ticket-history small { display: block; margin-top: 6px; color: var(--muted); }
+.ticket-history p { white-space: pre-wrap; line-height: 1.6; }
+@media(max-width:700px) { .ticket-details { padding: 20px; } .ticket-detail-grid { grid-template-columns: 1fr; } }
+@media(max-width:700px) { .service-ticket-list { padding: 20px; } .ticket-pagination { justify-content: center; flex-wrap: wrap; } }
 .service-form-card textarea { min-height: 145px; }
 .field-counter { position: absolute; right: 11px; bottom: 10px; color: #a1adb9; font-size: 9px; font-weight: 400; }
 .priority-list { margin-top: 19px; }
@@ -445,3 +486,13 @@ label input::placeholder, label textarea::placeholder { color: #b3bec8; }
 .auth-workspace-foot span{color:#77ded6;font-size:12px}
 @media(max-width:1000px){.auth-workspace-preview{max-width:300px}}
 @media(max-width:700px),(max-height:640px){.auth-workspace-preview{display:none}}
+.ticket-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 20px 0;
+}
+.ticket-filters label { display: grid; gap: 6px; flex: 1 1 190px; min-width: 0; }
+.ticket-filters input, .ticket-filters select { width: 100%; }
+.ticket-actions .ticket-workflow + .ticket-workflow { margin-top: 24px; }

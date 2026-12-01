@@ -1,8 +1,12 @@
+import type { TicketPriority } from "@/types/api";
+import { isTicketPriority } from "@/lib/service-ticket-validation";
+
 export const CONFIGURATION_DRAFT_VERSION = 1;
-export const SERVICE_DRAFT_VERSION = 1;
+export const SERVICE_DRAFT_VERSION = 2;
 export const CONFIGURATION_STORAGE_KEY = "pcmaker:configuration-draft:v1";
 export const MAX_CONFIGURATION_DESCRIPTION_LENGTH = 300;
-const SERVICE_STORAGE_KEY = "pcmaker:service-draft:v1";
+const SERVICE_STORAGE_KEY = "pcmaker:service-draft:v2";
+const LEGACY_SERVICE_STORAGE_KEY = "pcmaker:service-draft:v1";
 
 export type ComponentCategory =
   | "cpu"
@@ -51,10 +55,12 @@ export interface ConfigurationDraft {
 
 export interface ServiceDraft {
   version: typeof SERVICE_DRAFT_VERSION;
-  equipment: string;
-  category: string;
-  priority: "low" | "normal" | "high" | "critical";
-  problem: string;
+  title: string;
+  serviceTypeId: string;
+  deviceName: string;
+  deviceSerialNumber: string;
+  priority: TicketPriority;
+  description: string;
   updatedAt: string;
 }
 
@@ -68,10 +74,12 @@ export const emptyConfigurationDraft = (): ConfigurationDraft => ({
 
 export const emptyServiceDraft = (): ServiceDraft => ({
   version: SERVICE_DRAFT_VERSION,
-  equipment: "",
-  category: "",
-  priority: "normal",
-  problem: "",
+  title: "",
+  serviceTypeId: "",
+  deviceName: "",
+  deviceSerialNumber: "",
+  priority: "NORMAL",
+  description: "",
   updatedAt: new Date().toISOString(),
 });
 
@@ -119,28 +127,45 @@ export const parseConfigurationDraft = (raw: string | null): ConfigurationDraft 
   }
 };
 
-const isPriority = (value: unknown): value is ServiceDraft["priority"] =>
-  value === "low" || value === "normal" || value === "high" || value === "critical";
-
 export const parseServiceDraft = (raw: string | null): ServiceDraft | null => {
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || parsed.version !== SERVICE_DRAFT_VERSION) return null;
+    if (!isRecord(parsed)) return null;
+    // Preserve old drafts without guessing which database service type a category means.
+    if (parsed.version === 1) {
+      const legacyPriority: Record<string, TicketPriority> = {
+        low: "LOW", normal: "NORMAL", high: "HIGH", critical: "URGENT",
+      };
+      if (!isString(parsed.equipment) || !isString(parsed.problem) ||
+          !isString(parsed.priority) || !Object.hasOwn(legacyPriority, parsed.priority)) return null;
+      return {
+        ...emptyServiceDraft(),
+        deviceName: parsed.equipment.slice(0, 200),
+        description: parsed.problem.slice(0, 2000),
+        priority: legacyPriority[parsed.priority],
+        updatedAt: isString(parsed.updatedAt) ? parsed.updatedAt : new Date().toISOString(),
+      };
+    }
+    if (parsed.version !== SERVICE_DRAFT_VERSION) return null;
     if (
-      !isString(parsed.equipment) ||
-      !isString(parsed.category) ||
-      !isString(parsed.problem) ||
-      !isPriority(parsed.priority)
+      !isString(parsed.title) ||
+      !isString(parsed.serviceTypeId) ||
+      !isString(parsed.deviceName) ||
+      !isString(parsed.deviceSerialNumber) ||
+      !isString(parsed.description) ||
+      !isTicketPriority(parsed.priority)
     ) {
       return null;
     }
     return {
       version: SERVICE_DRAFT_VERSION,
-      equipment: parsed.equipment.slice(0, 120),
-      category: parsed.category.slice(0, 80),
+      title: parsed.title.slice(0, 200),
+      serviceTypeId: parsed.serviceTypeId.slice(0, 36),
+      deviceName: parsed.deviceName.slice(0, 200),
+      deviceSerialNumber: parsed.deviceSerialNumber.slice(0, 100),
       priority: parsed.priority,
-      problem: parsed.problem.slice(0, 2000),
+      description: parsed.description.slice(0, 2000),
       updatedAt: isString(parsed.updatedAt) ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch {
@@ -170,7 +195,8 @@ export const saveConfigurationDraft = (draft: ConfigurationDraft): boolean => {
 export const readServiceDraft = (): ServiceDraft | null => {
   if (typeof window === "undefined") return null;
   try {
-    return parseServiceDraft(window.localStorage.getItem(SERVICE_STORAGE_KEY));
+    return parseServiceDraft(window.localStorage.getItem(SERVICE_STORAGE_KEY))
+      ?? parseServiceDraft(window.localStorage.getItem(LEGACY_SERVICE_STORAGE_KEY));
   } catch {
     return null;
   }
@@ -180,6 +206,7 @@ export const saveServiceDraft = (draft: ServiceDraft): boolean => {
   if (typeof window === "undefined") return false;
   try {
     window.localStorage.setItem(SERVICE_STORAGE_KEY, JSON.stringify(draft));
+    window.localStorage.removeItem(LEGACY_SERVICE_STORAGE_KEY);
     return true;
   } catch {
     return false;

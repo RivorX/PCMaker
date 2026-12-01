@@ -1,0 +1,17 @@
+PCMaker — wspólne konta do testów zgłoszeń na Firebase (pcmaker-b0b0a)
+
+Klient:    klient.serwis@pcmaker.example
+Serwisant: technik.serwis@pcmaker.example
+
+Hasło do wybranego konta odbierz prywatnie od osoby udostępniającej test.
+Konta są aktywne. Na stronie logowania wybierz „Logowanie” i wpisz adres oraz hasło.
+
+1. Uruchom aplikację poleceniem npm run dev z konfiguracją Firebase opisaną w README.
+2. Jako klient otwórz „Serwis sprzętu”, wybierz usługę „Diagnostyka testowa”
+   i utwórz zgłoszenie. Zapisz jego numer, aby odróżnić je od testów innych osób.
+3. Jako serwisant otwórz „Praca serwisu” → „Do przyjęcia”, znajdź ten numer
+   i przyjmij zgłoszenie. W „Moich zadaniach” możesz zmienić status i wycenę.
+4. Wróć na konto klienta i sprawdź status, koszty oraz historię zgłoszenia.
+
+Do jednoczesnego testu obu ról użyj dwóch profili przeglądarki lub okna prywatnego.
+Oba konta są współdzielone. W opisach zgłoszeń używaj fikcyjnych danych.

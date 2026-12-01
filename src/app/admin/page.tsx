@@ -82,11 +82,10 @@ export default async function AdminPage() {
             <span className="section-kicker">SERWIS</span>
             <h2>Zgłoszenia serwisowe</h2>
             <p>
-              Przejdź do formularza przygotowania zgłoszenia
-              dotyczącego usterki sprzętu.
+              Przeglądaj zgłoszenia wszystkich klientów, przypisuj pracowników i kontroluj wyceny.
             </p>
-            <Link href="/serwis">
-              Otwórz serwis <span>→</span>
+            <Link href="/admin/zgloszenia">
+              Nadzór zgłoszeń <span>→</span>
             </Link>
           </div>
         </article>
@@ -111,7 +110,7 @@ export default async function AdminPage() {
         <div>
           <span className="status-dot" />
           <strong>Środowisko testowe</strong>
-          <span>bez bazy danych</span>
+          <span>zgłoszenia zapisywane w bazie danych</span>
         </div>
         <span className="status-strip-note">
           Uwierzytelnianie: <strong>JWT</strong>

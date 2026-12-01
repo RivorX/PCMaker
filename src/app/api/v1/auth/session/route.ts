@@ -20,6 +20,7 @@ export async function GET() {
       username: session.username,
       role: session.role,
       canSaveConfigurations: Boolean(session.userId),
+      id: session.userId,
     },
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

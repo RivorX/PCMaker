@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  distDir: process.env.PCMAKER_LOCAL === "true" ? ".next-local" : ".next",
 };
 
 export default nextConfig;

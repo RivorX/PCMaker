@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { isServiceStaff } from "@/lib/service-ticket-workflow";
 
 const navItems = [
   { href: "/home", label: "Przegląd", icon: "⌂" },
@@ -20,11 +21,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
     () => pathname.startsWith("/admin")
   );
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isStaffSession, setIsStaffSession] = useState(false);
 
   useEffect(() => {
     if (pathname === "/") {
       setIsAdminSession(false);
       setIsAuthenticated(false);
+      setIsStaffSession(false);
       return;
     }
 
@@ -43,11 +46,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
         setIsAuthenticated(data?.authenticated === true && data?.user?.canSaveConfigurations === true);
         setIsAdminSession(data?.authenticated === true && data?.user?.role === "ADMIN");
+        setIsStaffSession(data?.authenticated === true && !!data?.user?.id && isServiceStaff(data.user.role));
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setIsAdminSession(false);
           setIsAuthenticated(false);
+          setIsStaffSession(false);
         }
       });
 
@@ -66,6 +71,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         }
       : item
   );
+
+  if (isStaffSession) currentNavItems.push({ href: "/serwis/praca", label: "Praca serwisu", icon: "✓" });
+  if (isAdminSession && isStaffSession) currentNavItems.push({ href: "/admin/zgloszenia", label: "Nadzór zgłoszeń", icon: "☷" });
 
   if (pathname === "/") {
     return <>{children}</>;
@@ -87,8 +95,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <nav className="main-nav" aria-label="Główna nawigacja">
           {currentNavItems.map((item) => {
             const active =
-              pathname === item.href ||
-              pathname.startsWith(`${item.href}/`);
+              (pathname === item.href || pathname.startsWith(`${item.href}/`)) &&
+              !(item.href === "/admin" && pathname !== "/admin") &&
+              !(item.href === "/serwis" && pathname.startsWith("/serwis/praca"));
 
             return (
               <Link
@@ -114,22 +123,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <span className="status-dot" />
             <div>
               <strong>
-                {isAdminMode ? "Sesja administratora" : isAuthenticated ? "Konto użytkownika" : "Tryb gościa"}
+                {isAdminMode ? "Sesja administratora" : isStaffSession ? "Sesja pracownika" : isAuthenticated ? "Konto użytkownika" : "Tryb gościa"}
               </strong>
               <small>
-                {isAdminMode ? "Konto administratora" : isAuthenticated ? "Zestawy zapisane w Firebase" : "Zaloguj się, aby zapisywać"}
+                {isAdminMode ? "Konto administratora" : isStaffSession ? "Konto serwisu" : isAuthenticated ? "Zestawy zapisane w Firebase" : "Zaloguj się, aby zapisywać"}
               </small>
             </div>
           </div>
 
           <div className="profile-chip">
-            <span className="avatar">{isAdminMode ? "AD" : "TY"}</span>
+            <span className="avatar">{isAdminMode ? "AD" : isStaffSession ? "TE" : "TY"}</span>
             <span>
               <strong>
-                {isAdminMode ? "Administrator" : isAuthenticated ? "Twoje konto" : "Tryb gościa"}
+                {isAdminMode ? "Administrator" : isStaffSession ? "Technik" : isAuthenticated ? "Twoje konto" : "Tryb gościa"}
               </strong>
               <small>
-                {isAdminMode ? "PCMaker Admin" : isAuthenticated ? "Zapis zestawów online" : "Zestawy po zalogowaniu"}
+                {isAdminMode ? "PCMaker Admin" : isStaffSession ? "Obsługa zgłoszeń" : isAuthenticated ? "Zapis zestawów online" : "Zestawy po zalogowaniu"}
               </small>
             </span>
           </div>
@@ -140,12 +149,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div className="breadcrumb">
             PCMaker <span>/</span>{" "}
-            {pathname === "/admin"
+            {pathname.startsWith("/admin/zgloszenia") ? "Nadzór zgłoszeń" : pathname === "/admin"
               ? "Panel administratora"
               : pathname === "/home"
                 ? "Przegląd"
                 : pathname.startsWith("/katalog")
                   ? "Katalog części"
+                : pathname.startsWith("/serwis/praca")
+                  ? "Praca serwisu"
                 : pathname.startsWith("/serwis")
                   ? "Serwis sprzętu"
                   : "Konfigurator"}
