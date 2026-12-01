@@ -67,6 +67,14 @@
 .ownCatalogStatus { flex: 0 0 auto; color: #594486; font-size: 9px; font-weight: 800; }
 .ownCatalogRemove { border-color: #e3dcef; background: transparent; color: #7b6a92; }
 .ownCatalogRemove:hover { border-color: #d7b7c7; background: #fff5f8; color: #a34f6a; }
+.ownCatalogForm { display: grid; min-width: 0; flex: 1; gap: 9px; }
+.ownCatalogFields { display: flex; flex-wrap: wrap; gap: 9px; }
+.ownCatalogField { display: grid; min-width: 135px; flex: 1; gap: 4px; }
+.ownCatalogField span { color: #74668e; font-size: 8px; font-weight: 800; }
+.ownCatalogField input { min-height: 31px; min-width: 0; padding: 0 8px; border: 1px solid #cfc5e7; border-radius: 5px; background: #fff; color: #463569; font-size: 10px; }
+.ownCatalogField input:focus { border-color: #9f8bcc; outline: 2px solid rgba(159,139,204,.2); }
+.ownCatalogError { margin: 0; color: #a34f5f; font-size: 9px; line-height: 1.4; }
+.ownCatalogFormActions { display: flex; flex-wrap: wrap; gap: 7px; }
 @media(max-width:560px) {
   .ownCatalogRow { flex-wrap: wrap; gap: 9px; margin: 11px 10px 0; padding: 10px; }
   .ownCatalogIcon { width: 38px; height: 38px; }
@@ -75,9 +83,14 @@
   .ownCatalogCopy strong { font-size: 10px; }
   .ownCatalogCopy small { font-size: 8px; }
   .ownCatalogChoose { margin-left: 47px; }
+  .ownCatalogForm .ownCatalogChoose { margin-left: 0; }
   .ownCatalogStatus { margin-left: 47px; }
   .ownCatalogChoose, .ownCatalogRemove { min-height: 32px; }
 }
+
+.productBuy button:disabled { border-color: #e2e6ea; background: #f2f4f6; color: #8c98a3; cursor: not-allowed; }
+.productBuy button:disabled:hover { background: #f2f4f6; }
+.compatibilityReason { max-width: 150px; color: #a35b52; font-size: 8px; line-height: 1.35; text-align: right; }
 .productList { max-height: min(62vh, 620px); overflow-y: auto; overscroll-behavior: contain; }
 .productList:focus-visible { outline: 3px solid rgba(47,169,160,.35); outline-offset: -3px; }
 @media(max-width:760px) {

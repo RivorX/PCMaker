@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
+import { getConfigurationValidationError } from "@/lib/compatibility";
 import { adminDataConnect } from "@/lib/firebase-admin";
 import { normalizeUserId, SESSION_COOKIE, verifySession } from "@/lib/auth";
 import {
@@ -156,6 +157,8 @@ export async function readSavedConfigurationInput(request: Request): Promise<Sav
   if (!draft) {
     throw new SavedConfigurationRequestError("Zestaw zawiera nieprawidłowe dane części.");
   }
+  const compatibilityError = getConfigurationValidationError(draft.components);
+  if (compatibilityError) throw new SavedConfigurationRequestError(compatibilityError);
 
   const title = normalizeConfigurationName(draft.title);
   const description = typeof value.description === "string"
