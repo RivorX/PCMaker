@@ -824,7 +824,7 @@ export async function createPcPreviewScene(
       });
       intersectionObserver.observe(host);
     }
-    const activeEmissive = new THREE.Color(0x176d68);
+    const activeEmissive = new THREE.Color(0x5c666f); // Neutral highlight avoids tinting active standard surfaces green.
     const desiredEmissive = new THREE.Color();
     const appliedVisibility = new Map<PcModelCategory, boolean>();
     const appliedHighlight = new Map<PcModelCategory, boolean>();
