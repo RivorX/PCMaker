@@ -55,6 +55,55 @@ export interface AddTicketCommentVariables {
   isInternal?: boolean | null;
 }
 
+export interface AssignServiceTicketData {
+  updated: number;
+  ticketStatusHistory_insert: TicketStatusHistory_Key;
+}
+
+export interface AssignServiceTicketVariables {
+  id: UUIDString;
+  technicianId: UUIDString;
+  actorId: UUIDString;
+  oldStatus: TicketStatus;
+  newStatus: TicketStatus;
+  expectedUpdatedAt?: TimestampString | null;
+  neverUpdated: boolean;
+  comment: string;
+}
+
+export interface CancelOwnServiceTicketData {
+  updated: number;
+  ticketStatusHistory_insert: TicketStatusHistory_Key;
+}
+
+export interface CancelOwnServiceTicketVariables {
+  id: UUIDString;
+  clientId: UUIDString;
+}
+
+export interface ChangeServiceTicketStatusData {
+  updated: number;
+  ticketStatusHistory_insert: TicketStatusHistory_Key;
+}
+
+export interface ChangeServiceTicketStatusVariables {
+  id: UUIDString;
+  technicianId: UUIDString;
+  oldStatus: TicketStatus;
+  newStatus: TicketStatus;
+  comment?: string | null;
+}
+
+export interface ClaimServiceTicketData {
+  updated: number;
+  ticketStatusHistory_insert: TicketStatusHistory_Key;
+}
+
+export interface ClaimServiceTicketVariables {
+  id: UUIDString;
+  technicianId: UUIDString;
+}
+
 export interface ComponentCompatibility_Key {
   id: UUIDString;
   __typename?: 'ComponentCompatibility_Key';
@@ -143,9 +192,30 @@ export interface GetComponentByIdVariables {
   id: UUIDString;
 }
 
+export interface GetServiceStaffData {
+  users: ({
+    id: UUIDString;
+    firstName: string;
+    lastName: string;
+  } & User_Key)[];
+}
+
+export interface GetServiceStaffVariables {
+  id: UUIDString;
+}
+
 export interface GetServiceTicketByIdData {
   serviceTicket?: {
     id: UUIDString;
+    clientId: UUIDString;
+    technicianId?: UUIDString | null;
+    technician?: {
+      firstName: string;
+      lastName: string;
+    };
+    serviceType: {
+      name: string;
+    };
     ticketNumber: string;
     title: string;
     description: string;
@@ -158,6 +228,17 @@ export interface GetServiceTicketByIdData {
     createdAt: TimestampString;
     updatedAt?: TimestampString | null;
     completedAt?: TimestampString | null;
+    history: ({
+      id: UUIDString;
+      oldStatus?: TicketStatus | null;
+      newStatus: TicketStatus;
+      comment?: string | null;
+      changedAt: TimestampString;
+      changedBy: {
+        firstName: string;
+        lastName: string;
+      };
+    } & TicketStatusHistory_Key)[];
   } & ServiceTicket_Key;
 }
 
@@ -179,6 +260,79 @@ export interface GetUserByEmailData {
 
 export interface GetUserByEmailVariables {
   email: string;
+}
+
+export interface ListAllServiceTicketsData {
+  serviceTickets: ({
+    id: UUIDString;
+    ticketNumber: string;
+    title: string;
+    deviceName?: string | null;
+    priority: TicketPriority;
+    status: TicketStatus;
+    createdAt: TimestampString;
+    serviceType: {
+      name: string;
+    };
+    technician?: {
+      firstName: string;
+      lastName: string;
+    };
+  } & ServiceTicket_Key)[];
+}
+
+export interface ListAllServiceTicketsVariables {
+  statuses?: TicketStatus[] | null;
+  number?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListAssignedServiceTicketsData {
+  serviceTickets: ({
+    id: UUIDString;
+    technicianId?: UUIDString | null;
+    ticketNumber: string;
+    title: string;
+    deviceName?: string | null;
+    priority: TicketPriority;
+    status: TicketStatus;
+    createdAt: TimestampString;
+    serviceType: {
+      name: string;
+    };
+  } & ServiceTicket_Key)[];
+}
+
+export interface ListAssignedServiceTicketsVariables {
+  statuses?: TicketStatus[] | null;
+  number?: string | null;
+  technicianId: UUIDString;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListAvailableServiceTicketsData {
+  serviceTickets: ({
+    id: UUIDString;
+    technicianId?: UUIDString | null;
+    ticketNumber: string;
+    title: string;
+    deviceName?: string | null;
+    priority: TicketPriority;
+    status: TicketStatus;
+    createdAt: TimestampString;
+    serviceType: {
+      name: string;
+    };
+  } & ServiceTicket_Key)[];
+}
+
+export interface ListAvailableServiceTicketsVariables {
+  statuses?: TicketStatus[] | null;
+  number?: string | null;
+  limit?: number;
+  offset?: number;
 }
 
 export interface ListComponentsData {
@@ -215,9 +369,27 @@ export interface ListPublicConfigurationsData {
   } & PcConfiguration_Key)[];
 }
 
+export interface ListServiceStaffData {
+  users: ({
+    id: UUIDString;
+    firstName: string;
+    lastName: string;
+    email: string;
+  } & User_Key)[];
+}
+
+export interface ListServiceStaffVariables {
+  limit?: number;
+  offset?: number;
+}
+
 export interface ListServiceTicketsData {
   serviceTickets: ({
     id: UUIDString;
+    clientId: UUIDString;
+    serviceType: {
+      name: string;
+    };
     ticketNumber: string;
     title: string;
     description: string;
@@ -229,6 +401,14 @@ export interface ListServiceTicketsData {
     finalCost?: number | null;
     createdAt: TimestampString;
   } & ServiceTicket_Key)[];
+}
+
+export interface ListServiceTicketsVariables {
+  statuses?: TicketStatus[] | null;
+  number?: string | null;
+  clientId: UUIDString;
+  limit?: number;
+  offset?: number;
 }
 
 export interface ListServiceTypesData {
@@ -271,6 +451,22 @@ export interface TicketStatusHistory_Key {
   __typename?: 'TicketStatusHistory_Key';
 }
 
+export interface UpdateServiceTicketCostsData {
+  updated: number;
+  ticketStatusHistory_insert: TicketStatusHistory_Key;
+}
+
+export interface UpdateServiceTicketCostsVariables {
+  id: UUIDString;
+  actorId: UUIDString;
+  status: TicketStatus;
+  estimatedCost?: number | null;
+  finalCost?: number | null;
+  expectedUpdatedAt?: TimestampString | null;
+  neverUpdated: boolean;
+  comment: string;
+}
+
 export interface User_Key {
   id: UUIDString;
   __typename?: 'User_Key';
@@ -299,6 +495,66 @@ export const createServiceTicketRef: CreateServiceTicketRef;
 
 export function createServiceTicket(vars: CreateServiceTicketVariables): MutationPromise<CreateServiceTicketData, CreateServiceTicketVariables>;
 export function createServiceTicket(dc: DataConnect, vars: CreateServiceTicketVariables): MutationPromise<CreateServiceTicketData, CreateServiceTicketVariables>;
+
+interface ClaimServiceTicketRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: ClaimServiceTicketVariables): MutationRef<ClaimServiceTicketData, ClaimServiceTicketVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: ClaimServiceTicketVariables): MutationRef<ClaimServiceTicketData, ClaimServiceTicketVariables>;
+  operationName: string;
+}
+export const claimServiceTicketRef: ClaimServiceTicketRef;
+
+export function claimServiceTicket(vars: ClaimServiceTicketVariables): MutationPromise<ClaimServiceTicketData, ClaimServiceTicketVariables>;
+export function claimServiceTicket(dc: DataConnect, vars: ClaimServiceTicketVariables): MutationPromise<ClaimServiceTicketData, ClaimServiceTicketVariables>;
+
+interface ChangeServiceTicketStatusRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: ChangeServiceTicketStatusVariables): MutationRef<ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: ChangeServiceTicketStatusVariables): MutationRef<ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables>;
+  operationName: string;
+}
+export const changeServiceTicketStatusRef: ChangeServiceTicketStatusRef;
+
+export function changeServiceTicketStatus(vars: ChangeServiceTicketStatusVariables): MutationPromise<ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables>;
+export function changeServiceTicketStatus(dc: DataConnect, vars: ChangeServiceTicketStatusVariables): MutationPromise<ChangeServiceTicketStatusData, ChangeServiceTicketStatusVariables>;
+
+interface CancelOwnServiceTicketRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: CancelOwnServiceTicketVariables): MutationRef<CancelOwnServiceTicketData, CancelOwnServiceTicketVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: CancelOwnServiceTicketVariables): MutationRef<CancelOwnServiceTicketData, CancelOwnServiceTicketVariables>;
+  operationName: string;
+}
+export const cancelOwnServiceTicketRef: CancelOwnServiceTicketRef;
+
+export function cancelOwnServiceTicket(vars: CancelOwnServiceTicketVariables): MutationPromise<CancelOwnServiceTicketData, CancelOwnServiceTicketVariables>;
+export function cancelOwnServiceTicket(dc: DataConnect, vars: CancelOwnServiceTicketVariables): MutationPromise<CancelOwnServiceTicketData, CancelOwnServiceTicketVariables>;
+
+interface AssignServiceTicketRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: AssignServiceTicketVariables): MutationRef<AssignServiceTicketData, AssignServiceTicketVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: AssignServiceTicketVariables): MutationRef<AssignServiceTicketData, AssignServiceTicketVariables>;
+  operationName: string;
+}
+export const assignServiceTicketRef: AssignServiceTicketRef;
+
+export function assignServiceTicket(vars: AssignServiceTicketVariables): MutationPromise<AssignServiceTicketData, AssignServiceTicketVariables>;
+export function assignServiceTicket(dc: DataConnect, vars: AssignServiceTicketVariables): MutationPromise<AssignServiceTicketData, AssignServiceTicketVariables>;
+
+interface UpdateServiceTicketCostsRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: UpdateServiceTicketCostsVariables): MutationRef<UpdateServiceTicketCostsData, UpdateServiceTicketCostsVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: UpdateServiceTicketCostsVariables): MutationRef<UpdateServiceTicketCostsData, UpdateServiceTicketCostsVariables>;
+  operationName: string;
+}
+export const updateServiceTicketCostsRef: UpdateServiceTicketCostsRef;
+
+export function updateServiceTicketCosts(vars: UpdateServiceTicketCostsVariables): MutationPromise<UpdateServiceTicketCostsData, UpdateServiceTicketCostsVariables>;
+export function updateServiceTicketCosts(dc: DataConnect, vars: UpdateServiceTicketCostsVariables): MutationPromise<UpdateServiceTicketCostsData, UpdateServiceTicketCostsVariables>;
 
 interface AddTicketCommentRef {
   /* Allow users to create refs without passing in DataConnect */
@@ -374,15 +630,15 @@ export function listServiceTypes(dc: DataConnect, options?: ExecuteQueryOptions)
 
 interface ListServiceTicketsRef {
   /* Allow users to create refs without passing in DataConnect */
-  (): QueryRef<ListServiceTicketsData, undefined>;
+  (vars: ListServiceTicketsVariables): QueryRef<ListServiceTicketsData, ListServiceTicketsVariables>;
   /* Allow users to pass in custom DataConnect instances */
-  (dc: DataConnect): QueryRef<ListServiceTicketsData, undefined>;
+  (dc: DataConnect, vars: ListServiceTicketsVariables): QueryRef<ListServiceTicketsData, ListServiceTicketsVariables>;
   operationName: string;
 }
 export const listServiceTicketsRef: ListServiceTicketsRef;
 
-export function listServiceTickets(options?: ExecuteQueryOptions): QueryPromise<ListServiceTicketsData, undefined>;
-export function listServiceTickets(dc: DataConnect, options?: ExecuteQueryOptions): QueryPromise<ListServiceTicketsData, undefined>;
+export function listServiceTickets(vars: ListServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListServiceTicketsData, ListServiceTicketsVariables>;
+export function listServiceTickets(dc: DataConnect, vars: ListServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListServiceTicketsData, ListServiceTicketsVariables>;
 
 interface GetServiceTicketByIdRef {
   /* Allow users to create refs without passing in DataConnect */
@@ -395,6 +651,30 @@ export const getServiceTicketByIdRef: GetServiceTicketByIdRef;
 
 export function getServiceTicketById(vars: GetServiceTicketByIdVariables, options?: ExecuteQueryOptions): QueryPromise<GetServiceTicketByIdData, GetServiceTicketByIdVariables>;
 export function getServiceTicketById(dc: DataConnect, vars: GetServiceTicketByIdVariables, options?: ExecuteQueryOptions): QueryPromise<GetServiceTicketByIdData, GetServiceTicketByIdVariables>;
+
+interface ListAvailableServiceTicketsRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars?: ListAvailableServiceTicketsVariables): QueryRef<ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars?: ListAvailableServiceTicketsVariables): QueryRef<ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables>;
+  operationName: string;
+}
+export const listAvailableServiceTicketsRef: ListAvailableServiceTicketsRef;
+
+export function listAvailableServiceTickets(vars?: ListAvailableServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables>;
+export function listAvailableServiceTickets(dc: DataConnect, vars?: ListAvailableServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListAvailableServiceTicketsData, ListAvailableServiceTicketsVariables>;
+
+interface ListAssignedServiceTicketsRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: ListAssignedServiceTicketsVariables): QueryRef<ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: ListAssignedServiceTicketsVariables): QueryRef<ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables>;
+  operationName: string;
+}
+export const listAssignedServiceTicketsRef: ListAssignedServiceTicketsRef;
+
+export function listAssignedServiceTickets(vars: ListAssignedServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables>;
+export function listAssignedServiceTickets(dc: DataConnect, vars: ListAssignedServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListAssignedServiceTicketsData, ListAssignedServiceTicketsVariables>;
 
 interface ListPublicConfigurationsRef {
   /* Allow users to create refs without passing in DataConnect */
@@ -419,4 +699,40 @@ export const getUserByEmailRef: GetUserByEmailRef;
 
 export function getUserByEmail(vars: GetUserByEmailVariables, options?: ExecuteQueryOptions): QueryPromise<GetUserByEmailData, GetUserByEmailVariables>;
 export function getUserByEmail(dc: DataConnect, vars: GetUserByEmailVariables, options?: ExecuteQueryOptions): QueryPromise<GetUserByEmailData, GetUserByEmailVariables>;
+
+interface ListAllServiceTicketsRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars?: ListAllServiceTicketsVariables): QueryRef<ListAllServiceTicketsData, ListAllServiceTicketsVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars?: ListAllServiceTicketsVariables): QueryRef<ListAllServiceTicketsData, ListAllServiceTicketsVariables>;
+  operationName: string;
+}
+export const listAllServiceTicketsRef: ListAllServiceTicketsRef;
+
+export function listAllServiceTickets(vars?: ListAllServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListAllServiceTicketsData, ListAllServiceTicketsVariables>;
+export function listAllServiceTickets(dc: DataConnect, vars?: ListAllServiceTicketsVariables, options?: ExecuteQueryOptions): QueryPromise<ListAllServiceTicketsData, ListAllServiceTicketsVariables>;
+
+interface ListServiceStaffRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars?: ListServiceStaffVariables): QueryRef<ListServiceStaffData, ListServiceStaffVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars?: ListServiceStaffVariables): QueryRef<ListServiceStaffData, ListServiceStaffVariables>;
+  operationName: string;
+}
+export const listServiceStaffRef: ListServiceStaffRef;
+
+export function listServiceStaff(vars?: ListServiceStaffVariables, options?: ExecuteQueryOptions): QueryPromise<ListServiceStaffData, ListServiceStaffVariables>;
+export function listServiceStaff(dc: DataConnect, vars?: ListServiceStaffVariables, options?: ExecuteQueryOptions): QueryPromise<ListServiceStaffData, ListServiceStaffVariables>;
+
+interface GetServiceStaffRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: GetServiceStaffVariables): QueryRef<GetServiceStaffData, GetServiceStaffVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: GetServiceStaffVariables): QueryRef<GetServiceStaffData, GetServiceStaffVariables>;
+  operationName: string;
+}
+export const getServiceStaffRef: GetServiceStaffRef;
+
+export function getServiceStaff(vars: GetServiceStaffVariables, options?: ExecuteQueryOptions): QueryPromise<GetServiceStaffData, GetServiceStaffVariables>;
+export function getServiceStaff(dc: DataConnect, vars: GetServiceStaffVariables, options?: ExecuteQueryOptions): QueryPromise<GetServiceStaffData, GetServiceStaffVariables>;
 

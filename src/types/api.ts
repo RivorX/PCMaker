@@ -1,6 +1,9 @@
 import type {
   CreateServiceTicketVariables,
+  GetServiceTicketByIdData,
   ListServiceTypesData,
+  ListServiceTicketsData,
+  TicketStatus as DataConnectTicketStatus,
   TicketPriority as DataConnectTicketPriority,
 } from "@pcmaker/dataconnect";
 
@@ -34,6 +37,32 @@ export interface ApiErrorBody {
 
 // JSON uses string literals; derive their values from the generated enum.
 export type TicketPriority = `${DataConnectTicketPriority}`;
+export type TicketStatus = `${DataConnectTicketStatus}`;
+
+export type ServiceTicketSummary = Pick<ListServiceTicketsData["serviceTickets"][number],
+  "id" | "ticketNumber" | "title" | "deviceName" | "priority" | "status" | "createdAt" | "serviceType"
+>;
+
+export interface ServiceTicketsResponse {
+  data: (ServiceTicketSummary & { technician?: { firstName: string; lastName: string } | null })[];
+  pagination: { page: number; limit: number; hasMore: boolean };
+}
+
+export type ServiceTicketDetail = Pick<NonNullable<GetServiceTicketByIdData["serviceTicket"]>,
+  "id" | "ticketNumber" | "title" | "description" | "deviceName" | "deviceSerialNumber" |
+  "priority" | "status" | "estimatedCost" | "finalCost" | "createdAt" | "updatedAt" |
+  "completedAt" | "serviceType" | "technician" | "history"
+> & { historyHasMore: boolean };
+
+export interface ServiceTicketDetailResponse {
+  data: ServiceTicketDetail;
+  workflow: { canManage: boolean; allowedStatuses: TicketStatus[]; canCancel: boolean; canAssign: boolean; canEditCosts: boolean; isAdmin: boolean };
+}
+
+export interface ServiceStaffResponse {
+  data: { id: string; firstName: string; lastName: string; email: string }[];
+  pagination: { page: number; limit: number; hasMore: boolean };
+}
 
 export type ServiceType = ListServiceTypesData["serviceTypes"][number];
 

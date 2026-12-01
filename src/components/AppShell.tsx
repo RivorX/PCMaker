@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { isServiceStaff } from "@/lib/service-ticket-workflow";
 
 const navItems = [
   { href: "/home", label: "Przegląd", icon: "⌂" },
@@ -18,10 +19,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [isAdminSession, setIsAdminSession] = useState(
     () => pathname.startsWith("/admin")
   );
+  const [isStaffSession, setIsStaffSession] = useState(false);
 
   useEffect(() => {
     if (pathname === "/") {
       setIsAdminSession(false);
+      setIsStaffSession(false);
       return;
     }
 
@@ -42,10 +45,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
           data?.authenticated === true &&
           data?.user?.role === "ADMIN"
         );
+        setIsStaffSession(data?.authenticated === true && !!data?.user?.id && isServiceStaff(data.user.role));
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setIsAdminSession(false);
+          setIsStaffSession(false);
         }
       });
 
@@ -64,6 +69,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         }
       : item
   );
+
+  if (isStaffSession) currentNavItems.push({ href: "/serwis/praca", label: "Praca serwisu", icon: "✓" });
+  if (isAdminSession && isStaffSession) currentNavItems.push({ href: "/admin/zgloszenia", label: "Nadzór zgłoszeń", icon: "☷" });
 
   if (pathname === "/") {
     return <>{children}</>;
@@ -85,8 +93,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <nav className="main-nav" aria-label="Główna nawigacja">
           {currentNavItems.map((item) => {
             const active =
-              pathname === item.href ||
-              pathname.startsWith(`${item.href}/`);
+              (pathname === item.href || pathname.startsWith(`${item.href}/`)) &&
+              !(item.href === "/admin" && pathname !== "/admin") &&
+              !(item.href === "/serwis" && pathname.startsWith("/serwis/praca"));
 
             return (
               <Link
@@ -112,22 +121,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <span className="status-dot" />
             <div>
               <strong>
-                {isAdminMode ? "Sesja administratora" : "Tryb roboczy"}
+                {isAdminMode ? "Sesja administratora" : isStaffSession ? "Sesja pracownika" : "Tryb roboczy"}
               </strong>
               <small>
-                {isAdminMode ? "Uwierzytelnianie JWT" : "Dane lokalne, bez konta"}
+                {isAdminMode || isStaffSession ? "Konto serwisu" : "Dane lokalne, bez konta"}
               </small>
             </div>
           </div>
 
           <div className="profile-chip">
-            <span className="avatar">{isAdminMode ? "AD" : "TY"}</span>
+            <span className="avatar">{isAdminMode ? "AD" : isStaffSession ? "TE" : "TY"}</span>
             <span>
               <strong>
-                {isAdminMode ? "Administrator" : "Twój workspace"}
+                {isAdminMode ? "Administrator" : isStaffSession ? "Technik" : "Twój workspace"}
               </strong>
               <small>
-                {isAdminMode ? "PCMaker Admin" : "wersja demonstracyjna"}
+                {isAdminMode ? "PCMaker Admin" : isStaffSession ? "Obsługa zgłoszeń" : "wersja demonstracyjna"}
               </small>
             </span>
           </div>
@@ -138,10 +147,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div className="breadcrumb">
             PCMaker <span>/</span>{" "}
-            {pathname === "/admin"
+            {pathname.startsWith("/admin/zgloszenia") ? "Nadzór zgłoszeń" : pathname === "/admin"
               ? "Panel administratora"
               : pathname === "/home"
                 ? "Przegląd"
+                : pathname.startsWith("/serwis/praca")
+                  ? "Praca serwisu"
                 : pathname.startsWith("/serwis")
                   ? "Serwis sprzętu"
                   : "Konfigurator"}

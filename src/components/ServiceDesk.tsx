@@ -2,15 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import ServiceTicketList from "@/components/ServiceTicketList";
+import { ticketPriorities as priorities } from "@/lib/service-ticket-labels";
 import { displayDate, emptyServiceDraft, readServiceDraft, saveServiceDraft, type ServiceDraft } from "@/lib/drafts";
 import type { CreateServiceTicketRequest, CreateServiceTicketResponse, ServiceApiError, ServiceType, ServiceTypesResponse } from "@/types/api";
-
-const priorities: { value: ServiceDraft["priority"]; className: string; label: string; detail: string }[] = [
-  { value: "LOW", className: "low", label: "Niski", detail: "sprzęt działa, problem można zaplanować" },
-  { value: "NORMAL", className: "normal", label: "Normalny", detail: "standardowa usterka do diagnozy" },
-  { value: "HIGH", className: "high", label: "Wysoki", detail: "praca jest mocno utrudniona" },
-  { value: "URGENT", className: "critical", label: "Krytyczny", detail: "sprzęt lub infrastruktura nie działa" },
-];
 
 export default function ServiceDesk() {
   const [draft, setDraft] = useState<ServiceDraft>(emptyServiceDraft);
@@ -27,6 +22,7 @@ export default function ServiceDesk() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [needsLogin, setNeedsLogin] = useState(false);
   const [created, setCreated] = useState<CreateServiceTicketResponse["data"] | null>(null);
+  const [listVersion, setListVersion] = useState(0);
 
   useEffect(() => {
     const stored = readServiceDraft();
@@ -111,6 +107,7 @@ export default function ServiceDesk() {
       }
       const result: CreateServiceTicketResponse = await response.json();
       setCreated(result.data);
+      setListVersion((version) => version + 1);
       const empty = emptyServiceDraft();
       setDraft(empty);
       setSavedAt(null);
@@ -131,7 +128,7 @@ export default function ServiceDesk() {
     <section className="page-heading split-heading">
       <div>
         <p className="eyebrow">SERWIS SPRZĘTU</p>
-        <h1>Opisz problem</h1>
+        <h1>Zgłoszenia serwisowe</h1>
         <p className="lede">Wyślij zgłoszenie do serwisu lub zapisz wersję roboczą w tej przeglądarce.</p>
       </div>
       <div className="draft-actions">
@@ -139,12 +136,13 @@ export default function ServiceDesk() {
         <button className="button secondary" disabled={!hydrated || submitting} onClick={persist} type="button">Zapisz draft</button>
       </div>
     </section>
-    {created && <div className="toast" role="status">Zgłoszenie <strong>{created.ticketNumber}</strong> zostało zapisane. Status: nowe.</div>}
+    {created && <div className="toast" role="status">Zgłoszenie <strong>{created.ticketNumber}</strong> zostało zapisane. Status: nowe. <Link href={`/serwis/${created.id}`}>Zobacz szczegóły</Link></div>}
     {savedAt && <div className="toast" role="status">Draft zapisany lokalnie · {displayDate(savedAt)}</div>}
     {saveError && <div className="toast error" role="alert">{saveError}</div>}
     {submitError && <div className="toast error" role="alert">
       {submitError} {needsLogin && <Link href="/">Przejdź do logowania</Link>}
     </div>}
+    <ServiceTicketList key={listVersion} />
     <div className="service-layout">
       <section className="card service-form-card">
         <div className="card-heading">

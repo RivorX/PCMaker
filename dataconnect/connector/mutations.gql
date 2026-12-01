@@ -57,6 +57,73 @@ mutation CreateServiceTicket(
   )
 }
 
+# Warunek w UPDATE, nie tylko wcześniejszy odczyt, rozstrzyga równoczesne przyjęcia.
+# Brak aktualizacji jednego rekordu przerywa transakcję bez wpisu historii.
+mutation ClaimServiceTicket($id: UUID!, $technicianId: UUID!) @auth(level: NO_ACCESS) @transaction {
+  updated: serviceTicket_updateMany(
+    where: { id: { eq: $id }, status: { eq: NEW }, technicianId: { isNull: true } }
+    data: { technicianId: $technicianId, status: ACCEPTED, updatedAt_expr: "request.time", completedAt: null }
+  ) @check(expr: "this == 1", message: "TICKET_CONFLICT")
+  ticketStatusHistory_insert(data: {
+    ticketId: $id, changedById: $technicianId, oldStatus: NEW, newStatus: ACCEPTED
+  })
+}
+
+# Serwer sprawdza rolę i dozwolone przejście. Warunki UPDATE zabezpieczają
+# przed utratą przypisania lub zmianą statusu między odczytem a zapisem.
+mutation ChangeServiceTicketStatus(
+  $id: UUID!, $technicianId: UUID!, $oldStatus: TicketStatus!, $newStatus: TicketStatus!, $comment: String
+) @auth(level: NO_ACCESS) @transaction {
+  updated: serviceTicket_updateMany(
+    where: { id: { eq: $id }, technicianId: { eq: $technicianId }, status: { eq: $oldStatus } }
+    data: {
+      status: $newStatus, updatedAt_expr: "request.time"
+      completedAt_expr: "vars.newStatus == 'COMPLETED' ? request.time : null"
+    }
+  ) @check(expr: "this == 1", message: "TICKET_CONFLICT")
+  ticketStatusHistory_insert(data: {
+    ticketId: $id, changedById: $technicianId, oldStatus: $oldStatus, newStatus: $newStatus, comment: $comment
+  })
+}
+
+# Anulowanie przez właściciela, tylko zanim serwis przyjmie zgłoszenie.
+mutation CancelOwnServiceTicket($id: UUID!, $clientId: UUID!) @auth(level: NO_ACCESS) @transaction {
+  updated: serviceTicket_updateMany(
+    where: { id: { eq: $id }, clientId: { eq: $clientId }, status: { eq: NEW }, technicianId: { isNull: true } }
+    data: { status: CANCELLED, updatedAt_expr: "request.time" }
+  ) @check(expr: "this == 1", message: "TICKET_CONFLICT")
+  ticketStatusHistory_insert(data: {
+    ticketId: $id, changedById: $clientId, oldStatus: NEW, newStatus: CANCELLED, comment: "Anulowane przez właściciela zgłoszenia."
+  })
+}
+
+# CAS po updatedAt obejmuje równoczesną zmianę statusu, kosztów i przypisania.
+mutation AssignServiceTicket(
+  $id: UUID!, $technicianId: UUID!, $actorId: UUID!, $oldStatus: TicketStatus!, $newStatus: TicketStatus!,
+  $expectedUpdatedAt: Timestamp, $neverUpdated: Boolean!, $comment: String!
+) @auth(level: NO_ACCESS) @transaction {
+  updated: serviceTicket_updateMany(
+    where: { id: { eq: $id }, status: { eq: $oldStatus }, updatedAt: { eq: $expectedUpdatedAt, isNull: $neverUpdated } }
+    data: { technicianId: $technicianId, status: $newStatus, updatedAt_expr: "request.time" }
+  ) @check(expr: "this == 1", message: "TICKET_CONFLICT")
+  ticketStatusHistory_insert(data: {
+    ticketId: $id, changedById: $actorId, oldStatus: $oldStatus, newStatus: $newStatus, comment: $comment
+  })
+}
+
+mutation UpdateServiceTicketCosts(
+  $id: UUID!, $actorId: UUID!, $status: TicketStatus!, $estimatedCost: Float, $finalCost: Float,
+  $expectedUpdatedAt: Timestamp, $neverUpdated: Boolean!, $comment: String!
+) @auth(level: NO_ACCESS) @transaction {
+  updated: serviceTicket_updateMany(
+    where: { id: { eq: $id }, status: { eq: $status }, updatedAt: { eq: $expectedUpdatedAt, isNull: $neverUpdated } }
+    data: { estimatedCost: $estimatedCost, finalCost: $finalCost, updatedAt_expr: "request.time" }
+  ) @check(expr: "this == 1", message: "TICKET_CONFLICT")
+  ticketStatusHistory_insert(data: {
+    ticketId: $id, changedById: $actorId, oldStatus: $status, newStatus: $status, comment: $comment
+  })
+}
+
 # Dodanie komentarza do zgłoszenia serwisowego. Wymaga sprawdzenia autora i
 # dostępu do zgłoszenia; authorId oraz isInternal nie mogą być danymi klienta.
 mutation AddTicketComment(

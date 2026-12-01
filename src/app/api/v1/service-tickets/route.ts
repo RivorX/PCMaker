@@ -2,57 +2,57 @@ import { randomBytes } from "node:crypto";
 import type {
   CreateServiceTicketData,
   CreateServiceTicketVariables,
-  GetUserByEmailData,
-  GetUserByEmailVariables,
   ListServiceTypesData,
+  ListServiceTicketsData,
+  ListServiceTicketsVariables,
 } from "@pcmaker/dataconnect";
-import { cookies } from "next/headers";
-import { SESSION_COOKIE, verifySession } from "@/lib/auth";
 import { adminDataConnect } from "@/lib/firebase-admin";
+import { checkServiceWrite, failure, readServiceJson, readTicketPagination, readTicketFilters, requireServiceUser } from "@/lib/service-api";
 import { validateServiceTicket } from "@/lib/service-ticket-validation";
-import type { CreateServiceTicketRequest, CreateServiceTicketResponse, ServiceApiError } from "@/types/api";
+import { ticketSummary } from "@/lib/service-tickets";
+import type { CreateServiceTicketRequest, CreateServiceTicketResponse, ServiceTicketsResponse } from "@/types/api";
 
 export const runtime = "nodejs";
 
-function failure(status: number, error: string, message: string, fields?: Record<string, string>) {
-  return Response.json({ error, message, ...(fields && { fields }) } satisfies ServiceApiError, {
-    status, headers: { "Cache-Control": "no-store" },
-  });
+export async function GET(request: Request) {
+  try {
+    const user = await requireServiceUser();
+    if (user instanceof Response) return user;
+    const params = new URL(request.url).searchParams;
+    const pagination = readTicketPagination(params, ["status", "number"]);
+    if (pagination instanceof Response) return pagination;
+    const filters = readTicketFilters(params);
+    if (filters instanceof Response) return filters;
+    const { page, limit, offset } = pagination;
+    const { data } = await adminDataConnect.executeQuery<ListServiceTicketsData, ListServiceTicketsVariables>(
+      "ListServiceTickets", { clientId: user.id, limit: limit + 1, offset, ...filters }
+    );
+    // Fail closed if an older connector without owner filtering is still deployed.
+    if (data.serviceTickets.some((ticket) => ticket.clientId !== user.id)) {
+      console.error("ListServiceTickets zwróciło dane bez zgodnego właściciela.");
+      return failure(503, "service_unavailable", "Lista zgłoszeń jest chwilowo niedostępna.");
+    }
+    return Response.json({
+      data: data.serviceTickets.slice(0, limit).map(ticketSummary),
+      pagination: { page, limit, hasMore: data.serviceTickets.length > limit },
+    } satisfies ServiceTicketsResponse, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Nie udało się pobrać zgłoszeń:", error);
+    return failure(503, "service_unavailable", "Nie udało się pobrać zgłoszeń. Spróbuj ponownie później.");
+  }
 }
 
 export async function POST(request: Request) {
-  // Cookie authentication: reject cross-site form submissions before doing any work.
-  if (request.headers.get("sec-fetch-site") === "cross-site") {
-    return failure(403, "forbidden", "Żądanie musi pochodzić z aplikacji PCMaker.");
-  }
-  const cookieStore = await cookies();
-  const session = await verifySession(cookieStore.get(SESSION_COOKIE)?.value);
-  if (!session) return failure(401, "unauthenticated", "Zaloguj się, aby wysłać zgłoszenie.");
-  if (!session.userId) {
-    return failure(403, "account_required", "Do wysłania zgłoszenia potrzebujesz konta użytkownika serwisu. Zaloguj się ponownie.");
-  }
-  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
-    return failure(415, "unsupported_media_type", "Prześlij dane jako application/json.");
-  }
-  let body: unknown;
+  const forbidden = checkServiceWrite(request);
+  if (forbidden) return forbidden;
   try {
-    body = await request.json();
-  } catch {
-    return failure(400, "invalid_request", "Nieprawidłowy JSON.");
-  }
-  const parsed = validateServiceTicket(body);
-  if (!parsed.data) return failure(400, "validation_error", "Popraw dane zgłoszenia.", parsed.fields);
+    const user = await requireServiceUser();
+    if (user instanceof Response) return user;
+    const input = await readServiceJson(request);
+    if (input instanceof Response) return input;
+    const parsed = validateServiceTicket(input.body);
+    if (!parsed.data) return failure(400, "validation_error", "Popraw dane zgłoszenia.", parsed.fields);
 
-  try {
-    // Recheck the account on every write: an old signed cookie must not allow
-    // a disabled/deleted account (or a recreated account with the same email) to write.
-    const { data: accountData } = await adminDataConnect.executeQuery<GetUserByEmailData, GetUserByEmailVariables>(
-      "GetUserByEmail", { email: session.username }
-    );
-    const user = accountData.users[0];
-    if (!user || user.id !== session.userId || !user.isActive) {
-      return failure(403, "account_unavailable", "Konto jest nieaktywne lub sesja wymaga ponownego zalogowania.");
-    }
     const { data: serviceData } = await adminDataConnect.executeQuery<ListServiceTypesData>("ListServiceTypes");
     if (!serviceData.serviceTypes.some((service) => service.id === parsed.data.serviceTypeId)) {
       return failure(400, "validation_error", "Wybrany typ usługi nie jest dostępny.", {

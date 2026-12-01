@@ -1,6 +1,9 @@
 import type { CreateServiceTicketRequest, TicketPriority } from "@/types/api";
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuid = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+export function normalizeTicketUuid(value: string): string | null {
+  return uuid.test(value) ? value.replaceAll("-", "").toLowerCase() : null;
+}
 const priorities: TicketPriority[] = ["LOW", "NORMAL", "HIGH", "URGENT"];
 export function isTicketPriority(value: unknown): value is TicketPriority {
   return typeof value === "string" && priorities.includes(value as TicketPriority);
@@ -37,8 +40,8 @@ export function validateServiceTicket(body: unknown): ValidationResult {
     return trimmed;
   }
 
-  const serviceTypeId = text("serviceTypeId", 36);
-  if (!uuid.test(serviceTypeId)) fields.serviceTypeId = "Wybierz prawidłowy typ usługi.";
+  const serviceTypeId = normalizeTicketUuid(text("serviceTypeId", 36));
+  if (!serviceTypeId) fields.serviceTypeId = "Wybierz prawidłowy typ usługi.";
   const title = text("title", 200);
   const description = text("description", 2000);
   const deviceName = text("deviceName", 200, false);
@@ -47,7 +50,7 @@ export function validateServiceTicket(body: unknown): ValidationResult {
   if (!isTicketPriority(priority)) {
     fields.priority = "Wybierz prawidłowy priorytet.";
   }
-  if (Object.keys(fields).length) return { fields };
+  if (Object.keys(fields).length || !serviceTypeId) return { fields };
   return {
     data: {
       serviceTypeId, title, description,
