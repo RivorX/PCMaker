@@ -190,3 +190,29 @@ query GetUserByEmail($email: String!) @auth(level: NO_ACCESS) {
     isActive
   }
 }
+
+# Pobranie tokenu po jego hashu.
+# Wynik jest dostępny tylko dla backendu.
+query GetAuthTokenByHash(
+  $tokenHash: String!
+  $type: AuthTokenType!
+) @auth(level: NO_ACCESS) {
+  authTokens(
+    where: {
+      tokenHash: { eq: $tokenHash }
+      type: { eq: $type }
+    }
+    limit: 1
+  ) {
+    id
+    tokenHash
+    type
+    expiresAt
+    usedAt
+    user {
+      id
+      email
+      isActive
+    }
+  }
+}

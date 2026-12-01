@@ -1,3 +1,4 @@
+
 import { cookies } from "next/headers";
 import {
   createSession,
@@ -8,6 +9,12 @@ import {
 } from "@/lib/auth";
 import { adminDataConnect } from "@/lib/firebase-admin";
 import bcrypt from "bcryptjs";
+import { createHash, timingSafeEqual } from "crypto";
+import {
+  getClientIp,
+  hashIdentifier,
+  rateLimiters,
+} from "@/lib/rate-limit";
 
 const privateHeaders = { "Cache-Control": "private, no-store" };
 
@@ -21,7 +28,68 @@ type GetUserByEmailData = {
   }>;
 };
 
+// Bezpieczne porównanie wartości w stałym czasie.
+function safeEqual(a: string, b: string): boolean {
+  const hashA = createHash("sha256").update(a).digest();
+  const hashB = createHash("sha256").update(b).digest();
+
+  return timingSafeEqual(hashA, hashB);
+}
+
+// Resetuje limit identyfikatora po udanym utworzeniu sesji.
+async function resetLoginIdentifierLimit(identifier: string) {
+  try {
+    await rateLimiters.loginIdentifier.resetUsedTokens(
+      hashIdentifier(identifier)
+    );
+  } catch (error) {
+    // Błąd resetowania nie powinien blokować poprawnego logowania.
+    console.error(
+      "Nie udało się zresetować limitu logowania:",
+      error
+    );
+  }
+}
+
 export async function POST(request: Request) {
+  // Limit prób logowania z jednego adresu IP.
+  try {
+    const ipResult = await rateLimiters.loginIp.limit(
+      getClientIp(request)
+    );
+
+    if (!ipResult.success) {
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((ipResult.reset - Date.now()) / 1000)
+      );
+
+      return Response.json(
+        {
+          error:
+            "Zbyt wiele prób logowania. Spróbuj ponownie później.",
+        },
+        {
+          status: 429,
+          headers: {
+            ...privateHeaders,
+            "Retry-After": String(retryAfter),
+          },
+        }
+      );
+    }
+  } catch (error) {
+    console.error("Błąd limitu logowania IP:", error);
+
+    return Response.json(
+      {
+        error:
+          "Logowanie jest chwilowo niedostępne. Spróbuj ponownie.",
+      },
+      { status: 503, headers: privateHeaders }
+    );
+  }
+
   if (!process.env.SESSION_SECRET) {
     return Response.json(
       { error: "Logowanie nie zostało skonfigurowane na serwerze." },
@@ -30,14 +98,21 @@ export async function POST(request: Request) {
   }
 
   let body: unknown;
+
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Nieprawidłowe dane żądania." }, { status: 400, headers: privateHeaders });
+    return Response.json(
+      { error: "Nieprawidłowe dane żądania." },
+      { status: 400, headers: privateHeaders }
+    );
   }
 
   if (!body || typeof body !== "object") {
-    return Response.json({ error: "Nieprawidłowe dane żądania." }, { status: 400, headers: privateHeaders });
+    return Response.json(
+      { error: "Nieprawidłowe dane żądania." },
+      { status: 400, headers: privateHeaders }
+    );
   }
 
   const data = body as Record<string, unknown>;
@@ -45,6 +120,52 @@ export async function POST(request: Request) {
     typeof data.identifier === "string" ? data.identifier.trim() : "";
   const password =
     typeof data.password === "string" ? data.password : "";
+
+  // Limit prób logowania dla konkretnego identyfikatora.
+  if (identifier) {
+    try {
+      const identifierResult =
+        await rateLimiters.loginIdentifier.limit(
+          hashIdentifier(identifier)
+        );
+
+      if (!identifierResult.success) {
+        const retryAfter = Math.max(
+          1,
+          Math.ceil(
+            (identifierResult.reset - Date.now()) / 1000
+          )
+        );
+
+        return Response.json(
+          {
+            error:
+              "Zbyt wiele prób logowania dla tego identyfikatora. Spróbuj ponownie później.",
+          },
+          {
+            status: 429,
+            headers: {
+              ...privateHeaders,
+              "Retry-After": String(retryAfter),
+            },
+          }
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Błąd limitu logowania identyfikatora:",
+        error
+      );
+
+      return Response.json(
+        {
+          error:
+            "Logowanie jest chwilowo niedostępne. Spróbuj ponownie.",
+        },
+        { status: 503, headers: privateHeaders }
+      );
+    }
+  }
 
   if (!identifier || !password) {
     return Response.json(
@@ -59,24 +180,34 @@ export async function POST(request: Request) {
 
   const isAdminIdentifier =
     (!!adminUsername && identifier === adminUsername) ||
-    (!!adminEmail && identifier.toLowerCase() === adminEmail.toLowerCase());
+    (!!adminEmail &&
+      identifier.toLowerCase() === adminEmail.toLowerCase());
 
+  // Logowanie administratora.
   if (adminPassword && isAdminIdentifier) {
-    if (password !== adminPassword) {
+    if (!safeEqual(password, adminPassword)) {
       return Response.json(
         { error: "Nieprawidłowy login lub hasło." },
         { status: 401, headers: privateHeaders }
       );
     }
-    return issueSession(adminUsername ?? adminEmail!, "ADMIN");
+
+    return issueSession(
+      adminUsername ?? adminEmail!,
+      "ADMIN",
+      identifier
+    );
   }
 
+  // Logowanie zwykłego użytkownika.
   try {
     const { data: queryData } =
       await adminDataConnect.executeQuery<
         GetUserByEmailData,
         { email: string }
-      >("GetUserByEmail", { email: identifier.toLowerCase() });
+      >("GetUserByEmail", {
+        email: identifier.toLowerCase(),
+      });
 
     const user = queryData.users?.[0];
 
@@ -87,14 +218,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!user.isActive) {
-      return Response.json(
-        { error: "Konto jest nieaktywne. Skontaktuj się z obsługą." },
-        { status: 403, headers: privateHeaders }
-      );
-    }
+    const passwordMatch = await bcrypt.compare(
+      password,
+      user.password
+    );
 
-    const passwordMatch = await bcrypt.compare(password, user.password);
     if (!passwordMatch) {
       return Response.json(
         { error: "Nieprawidłowy e-mail lub hasło." },
@@ -109,10 +237,26 @@ export async function POST(request: Request) {
         { status: 500, headers: privateHeaders },
       );
     }
+    if (!user.isActive) {
+      return Response.json(
+        {
+          error:
+            "Konto nie zostało jeszcze aktywowane. Możesz wysłać nowy link aktywacyjny.",
+          code: "ACCOUNT_NOT_ACTIVATED",
+        },
+        { status: 403, headers: privateHeaders }
+      );
+    }
 
-    return issueSession(user.email, user.role as UserRole, userId);
+    return issueSession(
+      user.email,
+      user.role as UserRole,
+      identifier,
+      userId
+    );
   } catch (error) {
     console.error("Błąd logowania:", error);
+
     return Response.json(
       { error: "Wystąpił błąd podczas logowania. Spróbuj ponownie." },
       { status: 500, headers: privateHeaders }
@@ -120,7 +264,12 @@ export async function POST(request: Request) {
   }
 }
 
-async function issueSession(username: string, role: UserRole, userId?: string) {
+async function issueSession(
+  username: string,
+  role: UserRole,
+  resetIdentifier?: string,
+  userId?: string
+) {
   try {
     const token = await createSession(username, role, userId);
     const cookieStore = await cookies();
@@ -133,11 +282,18 @@ async function issueSession(username: string, role: UserRole, userId?: string) {
       maxAge: SESSION_DURATION,
     });
 
-    return Response.json({ success: true, role, accountBacked: Boolean(userId) }, {
-      headers: privateHeaders,
-    });
+    // Reset limitu dopiero po utworzeniu sesji i ustawieniu cookie.
+    if (resetIdentifier) {
+      await resetLoginIdentifierLimit(resetIdentifier);
+    }
+
+    return Response.json(
+      { success: true, role, accountBacked: Boolean(userId) },
+      { headers: privateHeaders }
+    );
   } catch (error) {
     console.error("Nie udało się utworzyć sesji:", error);
+
     return Response.json(
       { error: "Wystąpił błąd podczas tworzenia sesji." },
       { status: 500, headers: privateHeaders }
