@@ -8,6 +8,7 @@ dist/
 .env*
 !.env.example
 secrets/*.json
+secrets/konta-testowe.txt
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
