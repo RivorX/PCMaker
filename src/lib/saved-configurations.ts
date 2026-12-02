@@ -343,7 +343,7 @@ export function configurationSnapshot(draft: ConfigurationDraft): ConfigurationS
 
 export function configurationContentKey(value: ConfigurationSnapshot): string {
   const components = value.components.map((part) => part.source === "own"
-    ? { id: part.id, category: part.category, source: "own", name: part.name }
+    ? { id: part.id, category: part.category, source: "own", name: part.name, socket: part.socket, memoryType: part.memoryType }
     : { id: part.id, category: part.category, source: "catalog" });
   return JSON.stringify({
     title: normalizeConfigurationName(value.title),

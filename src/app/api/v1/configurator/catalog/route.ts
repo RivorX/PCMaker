@@ -20,8 +20,8 @@ const toConfiguratorComponent = (component: CatalogComponent): ConfiguratorCatal
   manufacturer: component.manufacturer,
   description: component.description,
   price: component.price,
-  socket: component.specifications.socket ?? "",
-  memoryType: component.specifications.memoryType ?? "",
+  socket: component.specifications.socket || component.specifications.Socket || "",
+  memoryType: component.specifications.memoryType || component.specifications["Typ pamięci"] || component.specifications["Pamięć"] || "",
 });
 
 const unavailableResponse = (): Response => Response.json(
