@@ -1,0 +1,15 @@
+node_modules
+.next
+.next-local
+.firebase
+.git
+.env*
+!.env.example
+secrets/
+npm-debug.log*
+Dockerfile*
+docker-compose*.yml
+docker-compose*.yaml
+README.md
+docs
+database

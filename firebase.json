@@ -1,0 +1,17 @@
+{
+  "dataconnect": {
+    "source": "dataconnect"
+  },
+  "emulators": {
+    "dataconnect": {
+      "host": "127.0.0.1",
+      "port": 9499,
+      "postgresPort": 55432,
+      "dataDir": ".firebase/data-connect"
+    },
+    "hub": { "host": "127.0.0.1", "port": 4440 },
+    "logging": { "host": "127.0.0.1", "port": 4540 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}
