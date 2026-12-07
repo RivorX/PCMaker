@@ -53,12 +53,10 @@ nie wiązałoby istniejących kont z tożsamością Firebase.
    przeglądarki jako jedynej ochrony. Query użytkownika po e-mailu nie powinno
    zwracać pola `password`; bieżący endpoint logowania w ogóle go nie używa.
 
-4. `src/app/api/v1/auth/register/route.ts` i `src/lib/firebase.ts` — obecna
-   rejestracja woła publiczną operację przez webowy SDK Firebase. Przy modelu
-   `auth.uid` należy najpierw utworzyć/użyć użytkownika Firebase Authentication
-   i przesłać jego token albo przenieść uprzywilejowane wywołanie do Firebase
-   Admin SDK uruchamianego wyłącznie na serwerze. Nadawanie ról administracyjnych
-   powinno być osobną, serwerową ścieżką.
+4. `POST /api/v1/auth/register` tworzy nieaktywne konto CLIENT przez Firebase
+   Admin SDK. `CreateUser` ma `@auth(level: NO_ACCESS)`, więc tworzenie kont
+   przez publiczny SDK blokuje konektor Data Connect. Nadawanie ról
+   administracyjnych wymaga osobnej, serwerowej operacji.
 
 5. `src/components/Configurator.tsx`, `src/lib/drafts.ts` oraz
    `src/components/ServiceDesk.tsx` — to są jedyne aktualne miejsca zapisu
@@ -79,6 +77,35 @@ firebase dataconnect:sdk:generate --service pcmaker-service --location europe-ce
 ```
 
 Następnie sprawdź aplikację poleceniami `npm run typecheck` i `npm run build`.
+
+## A1 — blokada wydania w SCRUM-26
+
+Dopuść publiczne wdrożenie po potwierdzeniu trzech warunków na środowisku testowym.
+
+1. Aktualny konektor `pcmaker-service/default` ma dla `CreateUser` regułę `NO_ACCESS`.
+   Wywołanie tej operacji przez niezalogowany publiczny SDK kończy się odmową uprawnień.
+2. `POST /api/v1/auth/register` zwraca `201` dla testowego adresu. W Data Connect
+   zapisuje konto `CLIENT` z `isActive: false`, a logowanie przed aktywacją zwraca `403`.
+3. Link z wiadomości aktywacyjnej przekierowuje do logowania z `activation=success`.
+   Po aktywacji konto loguje się i otrzymuje sesję klienta.
+
+Do wyniku odbioru SCRUM-26 dołącz identyfikator projektu, datę wdrożenia konektora,
+commit aplikacji i wyniki powyższych kontroli.
+
+### Wynik weryfikacji na Firebase
+
+7 grudnia 2026 o 14:57 (Europe/Warsaw) wdrożono zmianę `CreateUser` w projekcie
+`pcmaker-b0b0a`, usłudze `pcmaker-service`, regionie `europe-central2`
+i konektorze `default`. Aktualizacja objęła tę operację we wdrożonym źródle.
+Porównanie po wdrożeniu potwierdziło ten sam schemat i konektor zgłoszeń.
+
+- Rejestracja zwróciła `201`. Firebase zapisał nieaktywne konto `CLIENT`
+  z hasłem zabezpieczonym przez bcrypt. Logowanie przed aktywacją zwróciło `403`.
+- Aplikacja dostarczyła wiadomość do lokalnego testowego SMTP. Link zwrócił
+  `303` z `activation=success`, a kolejne logowanie wydało sesję.
+- Niezalogowany SDK wykonał publiczny odczyt `ListServiceTypes`, a `CreateUser`
+  zwróciło `403 PERMISSION_DENIED` z powodu reguły `@auth`.
+- Po teście usunięto utworzone konto.
 
 ## Wdrożenie prywatnych zapisanych zestawów
 

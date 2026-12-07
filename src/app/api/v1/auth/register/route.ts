@@ -1,7 +1,6 @@
 
 import { createHash, randomBytes } from "crypto";
-import { createUser } from "@pcmaker/dataconnect";
-import { dataConnect } from "@/lib/firebase";
+import type { CreateUserData, CreateUserVariables } from "@pcmaker/dataconnect";
 import { adminDataConnect } from "@/lib/firebase-admin";
 import { getAppUrl } from "@/lib/app-url";
 import { sendEmail } from "@/lib/email/transporter";
@@ -153,24 +152,16 @@ export async function POST(request: Request) {
 
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    await createUser(dataConnect, {
+    const { data: { user_insert: user } } = await adminDataConnect.executeMutation<
+      CreateUserData,
+      CreateUserVariables
+    >("CreateUser", {
       firstName,
       lastName,
       email,
       password: hashedPassword,
       phone: phone || undefined,
     });
-
-    const userResult = await adminDataConnect.executeQuery<
-      GetUserByEmailData,
-      GetUserByEmailVariables
-    >("GetUserByEmail", { email });
-
-    const user = userResult.data.users[0];
-
-    if (!user) {
-      throw new Error("Nie znaleziono utworzonego użytkownika.");
-    }
 
     const token = randomBytes(32).toString("hex");
 
