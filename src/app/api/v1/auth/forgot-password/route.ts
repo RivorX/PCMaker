@@ -1,6 +1,7 @@
 
 import { createHash, randomBytes } from "crypto";
 import { adminDataConnect } from "@/lib/firebase-admin";
+import { getAppUrl } from "@/lib/app-url";
 import { sendEmail } from "@/lib/email/transporter";
 import { getPasswordResetEmailHtml,
          getPasswordResetEmailText
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
     // Wysyłamy wiadomość tylko wtedy, gdy konto istnieje,
     // jest aktywne i nie przekroczono limitu e-mail.
     if (user?.isActive && emailLimit.success) {
-      const appUrl = process.env.APP_URL;
+      const appUrl = getAppUrl();
 
       if (!appUrl) {
         throw new Error("Missing APP_URL environment variable.");

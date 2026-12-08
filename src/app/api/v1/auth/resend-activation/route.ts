@@ -1,6 +1,7 @@
 
 import { createHash, randomBytes } from "crypto";
 import { adminDataConnect } from "@/lib/firebase-admin";
+import { getAppUrl } from "@/lib/app-url";
 import { sendEmail } from "@/lib/email/transporter";
 import {
   getActivationEmailHtml,
@@ -118,7 +119,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const appUrl = process.env.APP_URL;
+    const appUrl = getAppUrl();
 
     if (!appUrl) {
       console.error("Missing APP_URL environment variable.");

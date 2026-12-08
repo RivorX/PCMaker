@@ -1,4 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { mkdir } from "node:fs/promises";
 import nextEnv from "@next/env";
@@ -11,6 +12,12 @@ import {
 } from "../src/lib/firebase-admin-import.ts";
 
 nextEnv.loadEnvConfig(process.cwd());
+if (
+  process.env.GOOGLE_APPLICATION_CREDENTIALS === undefined &&
+  existsSync("./secrets/firebase-admin.json")
+) {
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = "./secrets/firebase-admin.json";
+}
 
 const DEFAULT_SNAPSHOT = ".local/catalog/userbenchmark.components.json";
 const DEFAULT_REPORT = ".local/catalog/firebase-admin-import.report.json";

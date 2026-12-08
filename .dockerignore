@@ -6,6 +6,8 @@ node_modules
 .env*
 !.env.example
 secrets/
+firebase_build_env
+*firebase-admin*.json
 npm-debug.log*
 Dockerfile*
 docker-compose*.yml

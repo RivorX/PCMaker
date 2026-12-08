@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "crypto";
 import { createUser } from "@pcmaker/dataconnect";
 import { dataConnect } from "@/lib/firebase";
 import { adminDataConnect } from "@/lib/firebase-admin";
+import { getAppUrl } from "@/lib/app-url";
 import { sendEmail } from "@/lib/email/transporter";
 import { getActivationEmailHtml,
          getActivationEmailText  
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const appUrl = process.env.APP_URL;
+    const appUrl = getAppUrl();
 
     if (!appUrl) {
       console.error("Missing APP_URL environment variable.");
