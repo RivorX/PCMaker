@@ -4,6 +4,7 @@ import {
   createSession,
   SESSION_COOKIE,
   SESSION_DURATION,
+  REMEMBER_ME_SESSION_DURATION,
   normalizeUserId,
   type UserRole,
 } from "@/lib/auth";
@@ -116,10 +117,14 @@ export async function POST(request: Request) {
   }
 
   const data = body as Record<string, unknown>;
+
   const identifier =
     typeof data.identifier === "string" ? data.identifier.trim() : "";
+
   const password =
     typeof data.password === "string" ? data.password : "";
+
+  const rememberMe = data.rememberMe === true;
 
   // Limit prób logowania dla konkretnego identyfikatora.
   if (identifier) {
@@ -195,7 +200,9 @@ export async function POST(request: Request) {
     return issueSession(
       adminUsername ?? adminEmail!,
       "ADMIN",
-      identifier
+      identifier,
+      undefined,
+      false
     );
   }
 
@@ -231,12 +238,17 @@ export async function POST(request: Request) {
     }
 
     const userId = normalizeUserId(user.id);
+
     if (!userId) {
       return Response.json(
-        { error: "Nie udało się ustalić identyfikatora konta. Spróbuj ponownie." },
-        { status: 500, headers: privateHeaders },
+        {
+          error:
+            "Nie udało się ustalić identyfikatora konta. Spróbuj ponownie.",
+        },
+        { status: 500, headers: privateHeaders }
       );
     }
+
     if (!user.isActive) {
       return Response.json(
         {
@@ -252,7 +264,8 @@ export async function POST(request: Request) {
       user.email,
       user.role as UserRole,
       identifier,
-      userId
+      userId,
+      rememberMe
     );
   } catch (error) {
     console.error("Błąd logowania:", error);
@@ -268,10 +281,21 @@ async function issueSession(
   username: string,
   role: UserRole,
   resetIdentifier?: string,
-  userId?: string
+  userId?: string,
+  rememberMe: boolean = false
 ) {
   try {
-    const token = await createSession(username, role, userId);
+    const sessionDuration = rememberMe
+      ? REMEMBER_ME_SESSION_DURATION
+      : SESSION_DURATION;
+
+    const token = await createSession(
+      username,
+      role,
+      userId,
+      sessionDuration
+    );
+
     const cookieStore = await cookies();
 
     cookieStore.set(SESSION_COOKIE, token, {
@@ -279,7 +303,7 @@ async function issueSession(
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: SESSION_DURATION,
+      maxAge: sessionDuration,
     });
 
     // Reset limitu dopiero po utworzeniu sesji i ustawieniu cookie.

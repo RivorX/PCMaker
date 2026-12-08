@@ -25,13 +25,14 @@ type AuthMode =
   | "checking";
 
 const EMPTY_ACTIVATION_CODE = ["", "", "", "", "", ""];
-
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function LoginPage() {
   const [mode, setMode] = useState<AuthMode>("login");
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resetToken, setResetToken] = useState("");
-
+  const [registrationEmail, setRegistrationEmail] = useState("");
+  const [registrationPassword, setRegistrationPassword] = useState("");
   const [activationEmail, setActivationEmail] = useState("");
   const [activationCode, setActivationCode] = useState<string[]>(
     EMPTY_ACTIVATION_CODE
@@ -104,6 +105,8 @@ export default function LoginPage() {
     setActivationEmail("");
     setActivationCode([...EMPTY_ACTIVATION_CODE]);
     setCanResendActivation(false);
+    setRegistrationEmail("");
+    setRegistrationPassword("");
   }
 
   function openForgotMode() {
@@ -295,7 +298,7 @@ export default function LoginPage() {
     if (isSubmitting || mode === "checking" || mode === "activate") return;
 
     const formData = new FormData(event.currentTarget);
-
+    const rememberMe = formData.get("rememberMe") === "on";
     setIsSubmitting(true);
 
     try {
@@ -430,6 +433,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           identifier,
           password,
+          rememberMe,
         }),
       });
 
@@ -811,8 +815,24 @@ export default function LoginPage() {
                       type="email"
                       placeholder="jan@example.com"
                       autoComplete="email"
+                      value={registrationEmail}
+                      onChange={(event) => setRegistrationEmail(event.target.value)}
                       required
                     />
+
+                    {registrationEmail.length > 0 &&
+                      !EMAIL_PATTERN.test(registrationEmail.trim()) && (
+                        <p
+                          style={{
+                            marginTop: "7px",
+                            color: "#c24141",
+                            fontSize: "12px",
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          Podaj prawidłowy adres e-mail, np. jan@example.com.
+                        </p>
+                      )}
                   </div>
                 </>
               )}
@@ -874,7 +894,7 @@ export default function LoginPage() {
               {isLogin && (
                 <div className="auth-form-options">
                   <label className="auth-checkbox">
-                    <input type="checkbox" />
+                    <input type="checkbox" name="rememberMe" />
                     <span>Zapamiętaj mnie</span>
                   </label>
 

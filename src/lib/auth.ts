@@ -1,8 +1,11 @@
+
 import "server-only";
 import { SignJWT, jwtVerify } from "jose";
 
 export const SESSION_COOKIE = "pcmaker_session";
-const SESSION_DURATION = 8 * 60 * 60;
+
+export const SESSION_DURATION = 60 * 60;
+export const REMEMBER_ME_SESSION_DURATION = 30 * 24 * 60 * 60;
 
 export type UserRole = "CLIENT" | "TECHNICIAN" | "ADMIN";
 
@@ -11,32 +14,46 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 export function normalizeUserId(value: string): string | null {
   const normalized = value.trim();
+
   if (/^[0-9a-f]{32}$/i.test(normalized)) {
     const lower = normalized.toLowerCase();
     return `${lower.slice(0, 8)}-${lower.slice(8, 12)}-${lower.slice(12, 16)}-${lower.slice(16, 20)}-${lower.slice(20)}`;
   }
+
   return UUID_PATTERN.test(normalized) ? normalized.toLowerCase() : null;
 }
 
 function getSecret(): Uint8Array {
   const secret = process.env.SESSION_SECRET;
+
   if (!secret || secret.length < 32) {
     throw new Error("SESSION_SECRET musi mieć co najmniej 32 znaki.");
   }
+
   return new TextEncoder().encode(secret);
 }
 
-export async function createSession(username: string, role: UserRole = "CLIENT", userId?: string) {
+export async function createSession(
+  username: string,
+  role: UserRole = "CLIENT",
+  userId?: string,
+  durationSeconds: number = SESSION_DURATION
+) {
   const token = new SignJWT({ username, role })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("8h");
+    .setExpirationTime(`${durationSeconds}s`);
 
   if (userId) {
     const normalizedUserId = normalizeUserId(userId);
-    if (!normalizedUserId) throw new Error("Nieprawidłowy identyfikator użytkownika.");
+
+    if (!normalizedUserId) {
+      throw new Error("Nieprawidłowy identyfikator użytkownika.");
+    }
+
     token.setSubject(normalizedUserId);
   }
+
   return token.sign(getSecret());
 }
 
@@ -56,7 +73,9 @@ export async function verifySession(token?: string) {
       return null;
     }
 
-    const userId = payload.sub === undefined ? undefined : normalizeUserId(payload.sub);
+    const userId =
+      payload.sub === undefined ? undefined : normalizeUserId(payload.sub);
+
     if (payload.sub !== undefined && !userId) return null;
 
     return {
@@ -68,5 +87,3 @@ export async function verifySession(token?: string) {
     return null;
   }
 }
-
-export { SESSION_DURATION };
