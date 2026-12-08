@@ -1,12 +1,15 @@
 
-import { createHash, randomBytes } from "crypto";
 import type { CreateUserData, CreateUserVariables } from "@pcmaker/dataconnect";
 import { adminDataConnect } from "@/lib/firebase-admin";
-import { getAppUrl } from "@/lib/app-url";
 import { sendEmail } from "@/lib/email/transporter";
-import { getActivationEmailHtml,
-         getActivationEmailText  
- } from "@/lib/email/templates";
+import {
+  getActivationEmailHtml,
+  getActivationEmailText,
+} from "@/lib/email/templates";
+import {
+  generateActivationCode,
+  hashActivationCode,
+} from "@/lib/activation-code";
 import { rateLimiters, getClientIp, hashEmail } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
 
@@ -143,16 +146,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const appUrl = getAppUrl();
-
-    if (!appUrl) {
-      console.error("Missing APP_URL environment variable.");
-      return serviceUnavailableResponse();
-    }
-
+    // Hashowanie hasła.
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    const { data: { user_insert: user } } = await adminDataConnect.executeMutation<
+    // Utworzenie konta.
+    const {
+      data: { user_insert: user },
+    } = await adminDataConnect.executeMutation<
       CreateUserData,
       CreateUserVariables
     >("CreateUser", {
@@ -163,11 +163,8 @@ export async function POST(request: Request) {
       phone: phone || undefined,
     });
 
-    const token = randomBytes(32).toString("hex");
-
-    const tokenHash = createHash("sha256")
-      .update(token)
-      .digest("hex");
+    const code = generateActivationCode();
+    const tokenHash = hashActivationCode(email, code);
 
     const expiresAt = new Date(
       Date.now() + TOKEN_EXPIRATION_HOURS * 60 * 60 * 1000
@@ -180,19 +177,33 @@ export async function POST(request: Request) {
       expiresAt,
     });
 
-    const activationUrl =
-      `${appUrl}/api/v1/auth/activate?token=${encodeURIComponent(token)}`;
+    try {
+      await sendEmail({
+        to: email,
+        subject: "Aktywuj swoje konto | PCmaker",
+        html: getActivationEmailHtml(firstName, code),
+        text: getActivationEmailText(firstName, code),
+      });
+    } catch (error) {
 
-    await sendEmail({
-      to: email,
-      subject: "Aktywuj swoje konto | PCmaker",
-      html: getActivationEmailHtml(firstName, activationUrl),
-      text: getActivationEmailText(firstName, activationUrl),
-    });
+      console.error("Activation email sending failed:", error);
+
+      return Response.json(
+        {
+          message:
+            "Konto zostało utworzone, ale nie udało się wysłać kodu aktywacyjnego. Możesz poprosić o ponowne wysłanie.",
+          emailSent: false,
+          code: "ACTIVATION_EMAIL_FAILED",
+        },
+        { status: 201 }
+      );
+    }
 
     return Response.json(
       {
-        message: "Konto utworzono. Sprawdź pocztę, aby je aktywować.",
+        message:
+          "Konto utworzono. Sprawdź pocztę i wpisz kod aktywacyjny.",
+        emailSent: true,
       },
       { status: 201 }
     );

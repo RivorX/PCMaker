@@ -20,10 +20,13 @@ function getTransporter() {
     throw new Error("Nieprawidłowy port SMTP.");
   }
 
+  const secure = port === 465;
+
   return nodemailer.createTransport({
     host: SMTP_HOST,
     port,
-    secure: port === 465,
+    secure,
+    requireTLS: !secure,
     auth: {
       user: SMTP_USER,
       pass: SMTP_PASSWORD,

@@ -1,12 +1,11 @@
 
-import { createHash } from "crypto";
 import { adminDataConnect } from "@/lib/firebase-admin";
-import { getAppUrl } from "@/lib/app-url";
+import { hashActivationCode } from "@/lib/activation-code";
+import { rateLimiters, getClientIp, hashEmail } from "@/lib/rate-limit";
 
 interface GetAuthTokenData {
   authTokens: {
     id: string;
-    tokenHash: string;
     expiresAt: string;
     usedAt: string | null;
     user: {
@@ -22,31 +21,78 @@ interface GetAuthTokenVariables {
   type: "ACTIVATION";
 }
 
-function redirectToLogin(status: string) {
-  const appUrl = getAppUrl();
-
-  if (!appUrl) {
-    throw new Error("Missing APP_URL environment variable.");
-  }
-
-  const loginUrl = new URL("/", appUrl);
-  loginUrl.searchParams.set("activation", status);
-
-  return Response.redirect(loginUrl, 303);
+function invalidCodeResponse() {
+  return Response.json(
+    { error: "Nieprawidłowy lub wygasły kod aktywacyjny." },
+    { status: 400 }
+  );
 }
 
-export async function GET(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const token = searchParams.get("token");
+function serviceUnavailableResponse() {
+  return Response.json(
+    { error: "Usługa jest chwilowo niedostępna. Spróbuj ponownie później." },
+    { status: 503 }
+  );
+}
 
-    if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
-      return redirectToLogin("invalid");
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+
+    const email =
+      typeof body.email === "string"
+        ? body.email.trim().toLowerCase()
+        : "";
+
+    const code =
+      typeof body.code === "string"
+        ? body.code.trim()
+        : "";
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return Response.json(
+        { error: "Podaj prawidłowy adres e-mail." },
+        { status: 400 }
+      );
     }
 
-    const tokenHash = createHash("sha256")
-      .update(token)
-      .digest("hex");
+    if (!/^\d{6}$/.test(code)) {
+      return invalidCodeResponse();
+    }
+
+    let ipLimit;
+    let emailLimit;
+
+    try {
+      ipLimit = await rateLimiters.verifyActivationIp.limit(
+        getClientIp(request)
+      );
+
+      emailLimit = await rateLimiters.verifyActivationEmail.limit(
+        hashEmail(email)
+      );
+    } catch (error) {
+      console.error("Activation rate limit unavailable:", error);
+      return serviceUnavailableResponse();
+    }
+
+    if (!ipLimit.success || !emailLimit.success) {
+      const reset = Math.max(ipLimit.reset, emailLimit.reset);
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((reset - Date.now()) / 1000)
+      );
+
+      return Response.json(
+        { error: "Zbyt wiele prób wpisania kodu. Spróbuj ponownie później." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(retryAfter) },
+        }
+      );
+    }
+
+    const tokenHash = hashActivationCode(email, code);
 
     const result = await adminDataConnect.executeQuery<
       GetAuthTokenData,
@@ -58,51 +104,52 @@ export async function GET(request: Request) {
 
     const authToken = result.data.authTokens[0];
 
-    if (!authToken) {
-      return redirectToLogin("invalid");
+    if (!authToken || authToken.usedAt) {
+      return invalidCodeResponse();
     }
 
-    // Konto mogło zostać aktywowane wcześniej,
-    // np. gdy poprzednia próba nie zakończyła się
-    // poprawnym oznaczeniem tokenu jako wykorzystanego.
+    if (new Date(authToken.expiresAt).getTime() <= Date.now()) {
+      return invalidCodeResponse();
+    }
+
+    if (authToken.user.email.toLowerCase() !== email) {
+      return invalidCodeResponse();
+    }
+
     if (authToken.user.isActive) {
       await adminDataConnect.executeMutation("InvalidateUserAuthTokens", {
         userId: authToken.user.id,
         type: "ACTIVATION",
       });
 
-      return redirectToLogin("success");
+      return Response.json({
+        message: "Konto jest już aktywne. Możesz się zalogować.",
+      });
     }
 
-    if (authToken.usedAt) {
-      return redirectToLogin("used");
-    }
-
-    if (new Date(authToken.expiresAt).getTime() <= Date.now()) {
-      return redirectToLogin("expired");
-    }
-
-    // Najpierw aktywujemy konto.
     await adminDataConnect.executeMutation("ActivateUser", {
       id: authToken.user.id,
     });
 
-    // Dopiero po aktywacji oznaczamy token jako wykorzystany.
     await adminDataConnect.executeMutation("MarkAuthTokenUsed", {
       id: authToken.id,
       usedAt: new Date().toISOString(),
     });
 
-    // Unieważniamy pozostałe tokeny aktywacyjne użytkownika.
     await adminDataConnect.executeMutation("InvalidateUserAuthTokens", {
       userId: authToken.user.id,
       type: "ACTIVATION",
     });
 
-    return redirectToLogin("success");
+    return Response.json({
+      message: "Konto zostało aktywowane. Możesz się zalogować.",
+    });
   } catch (error) {
     console.error("Activation error:", error);
 
-    return redirectToLogin("error");
+    return Response.json(
+      { error: "Nie udało się aktywować konta. Spróbuj ponownie później." },
+      { status: 500 }
+    );
   }
 }

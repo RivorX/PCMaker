@@ -45,7 +45,19 @@ export const rateLimiters = {
     prefix: "pcmaker:ratelimit:resend-activation:email",
   }),
 
-    loginIp: new Ratelimit({
+  verifyActivationIp: new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(10, "15 m"),
+    prefix: "pcmaker:ratelimit:verify-activation:ip",
+  }),
+
+  verifyActivationEmail: new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(5, "15 m"),
+    prefix: "pcmaker:ratelimit:verify-activation:email",
+  }),
+
+  loginIp: new Ratelimit({
     redis,
     limiter: Ratelimit.slidingWindow(30, "15 m"),
     prefix: "pcmaker:ratelimit:login:ip",

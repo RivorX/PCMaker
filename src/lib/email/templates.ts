@@ -77,11 +77,12 @@ function emailButton(url: string, label: string): string {
   `;
 }
 
+
 // AKTYWACJA KONTA - HTML
 
 export function getActivationEmailHtml(
   firstName: string,
-  activationUrl: string
+  code: string
 ): string {
   return emailLayout(`
     <tr>
@@ -101,14 +102,22 @@ export function getActivationEmailHtml(
 
         <p style="margin:0 0 26px; color:#a1a1aa; font-size:14px; line-height:1.8;">
           Dziękujemy za utworzenie konta w PCmaker.
-          Aby zakończyć rejestrację i uzyskać dostęp do swojego warsztatu,
-          potwierdź swój adres e-mail, klikając poniższy przycisk.
+          Aby zakończyć rejestrację, wpisz poniższy kod
+          aktywacyjny na stronie logowania.
         </p>
 
-        ${emailButton(activationUrl, "Aktywuj konto")}
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          <tr>
+            <td align="center" style="padding:22px; background-color:#101112; border:1px solid #dc2626; border-radius:8px;">
+              <span style="color:#ffffff; font-size:36px; font-weight:bold; letter-spacing:10px;">
+                ${escapeHtml(code)}
+              </span>
+            </td>
+          </tr>
+        </table>
 
         <p style="margin:28px 0 8px; color:#71717a; font-size:12px; line-height:1.7;">
-          Link aktywacyjny jest ważny przez 24 godziny.
+          Kod aktywacyjny jest ważny przez 24 godziny.
         </p>
 
         <p style="margin:20px 0 0; color:#52525b; font-size:11px; line-height:1.6;">
@@ -123,7 +132,7 @@ export function getActivationEmailHtml(
 
 export function getActivationEmailText(
   firstName: string,
-  activationUrl: string
+  code: string
 ): string {
   return `PCMAKER
 Twój warsztat. Czeka.
@@ -132,11 +141,11 @@ Cześć ${firstName},
 
 Dziękujemy za utworzenie konta w PCmaker.
 
-Aby zakończyć rejestrację i uzyskać dostęp do swojego warsztatu, potwierdź swój adres e-mail, korzystając z poniższego linku:
+Aby zakończyć rejestrację, wpisz poniższy kod aktywacyjny na stronie logowania:
 
-${activationUrl}
+${code}
 
-Link aktywacyjny jest ważny przez 24 godziny.
+Kod aktywacyjny jest ważny przez 24 godziny.
 
 Jeśli nie zakładałeś konta w PCmaker, zignoruj tę wiadomość.
 
@@ -145,6 +154,7 @@ KONFIGURATOR I SERWIS SPRZĘTU
 
 Ta wiadomość została wygenerowana automatycznie. Prosimy na nią nie odpowiadać.`;
 }
+
 
 // RESETOWANIE HASŁA - HTML
 
