@@ -62,6 +62,10 @@ Zmiany schematu i operacji Data Connect
 są ładowane lokalnie przez emulator; wdrożenie do chmury nie jest potrzebne.
 Sprawdzenia można wykonywać ręcznie na `/serwis` lub doraźnie przez API, bez plików testów.
 
+## Style interfejsu
+
+Wspólne kolory interfejsu i zasady ich stosowania opisuje [katalog stylów PCMaker](docs/style-guide.md).
+
 ## Docker
 
 Uruchom Docker Desktop i wykonaj:
