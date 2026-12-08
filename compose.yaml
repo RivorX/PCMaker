@@ -6,6 +6,7 @@ services:
     container_name: pcmaker
     build:
       context: .
+      pull: true
       secrets:
         - firebase_build_env
     env_file:

@@ -71,6 +71,10 @@ if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
 docker compose up -d --build
 ```
 
+Przy budowaniu Compose sprawdza aktualny obraz bazowy `node:24-alpine`.
+Biblioteki npm są instalowane przez `npm ci` według wersji z `package-lock.json`.
+Dependabot sprawdza je co tydzień i otwiera pull requesty z aktualizacjami.
+
 Compose używa `.env.local` jako sekretu BuildKit przy budowaniu, a `./secrets/firebase-admin.json` montuje jako sekret runtime. Plik service account musi być przygotowany lokalnie do operacji administracyjnych i logowania. Nie dodawaj go do repozytorium.
 
 ## Konfiguracja katalogu

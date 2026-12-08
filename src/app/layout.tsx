@@ -5,6 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "PCMaker — konfigurator i serwis sprzętu",
   description: "Konfigurator komputerów i przygotowanie zgłoszeń serwisowych.",
+  icons: { icon: { url: "/brand/pcmaker-mark.png", type: "image/png" } },
 };
 
 export default function RootLayout({
