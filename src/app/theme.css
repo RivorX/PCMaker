@@ -1,0 +1,57 @@
+:root {
+  /* Surfaces and borders */
+  --card: #ffffff;
+  --surface-soft: #fbfcfd;
+  --paper: #f5f7fa;
+  --surface-strong: #edf2f6;
+  --line: #e3eaf0;
+  --line-strong: #d3dfe7;
+  --line-muted: #b3c2cf;
+
+  /* Text and dark surfaces */
+  --ink: #17283f;
+  --ink-secondary: #324b63;
+  --ink-soft: #53677d;
+  --muted: #5d7085;
+  --steel: #83a0b8;
+  --ink-inverse-muted: #a4b8cb;
+  --ink-inverse-soft: #d5e1ee;
+  --ink-inverse: #f4f8ff;
+  --navy: #142842;
+  --navy-deep: #0d1d34;
+  --navy-raised: #213b59;
+  --navy-edge: #335571;
+  --black: #000000;
+
+  /* Brand and success */
+  --teal: #27b6ae;
+  --teal-dark: #10736f;
+  --teal-hover: #095a57;
+  --teal-light: #75ded7;
+  --teal-glow: #a2eee7;
+  --teal-line: #bfe9e5;
+  --teal-pale: #e6f8f6;
+  --teal-wash: #f3fbfa;
+
+  /* Warnings and priority */
+  --amber: #d79735;
+  --amber-text: #80591c;
+  --amber-light: #e8b86e;
+  --amber-line: #f0d9b5;
+  --amber-pale: #fff4df;
+
+  /* Errors and critical priority */
+  --red: #d35f68;
+  --red-text: #a32939;
+  --red-light: #ff9da3;
+  --red-line: #f0c6ca;
+  --red-pale: #fff0f1;
+
+  /* User-owned components */
+  --violet: #8167b4;
+  --violet-text: #59437f;
+  --violet-line: #cfc5e7;
+  --violet-pale: #f3eeff;
+
+  --shadow: 0 12px 35px color-mix(in srgb, var(--ink) 6%, transparent);
+}
