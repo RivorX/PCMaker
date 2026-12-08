@@ -17,9 +17,8 @@ const navItems = [
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
-  const [isAdminSession, setIsAdminSession] = useState(
-    () => pathname.startsWith("/admin")
-  );
+  const [isAdminSession, setIsAdminSession] = useState(false);
+  const [hasValidSession, setHasValidSession] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isStaffSession, setIsStaffSession] = useState(false);
 
@@ -44,6 +43,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       .then((data) => {
         if (controller.signal.aborted) return;
 
+        setHasValidSession(data?.authenticated === true);
         setIsAuthenticated(data?.authenticated === true && data?.user?.canSaveConfigurations === true);
         setIsAdminSession(data?.authenticated === true && data?.user?.role === "ADMIN");
         setIsStaffSession(data?.authenticated === true && !!data?.user?.id && isServiceStaff(data.user.role));
@@ -51,6 +51,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       .catch(() => {
         if (!controller.signal.aborted) {
           setIsAdminSession(false);
+          setHasValidSession(false);
           setIsAuthenticated(false);
           setIsStaffSession(false);
         }
@@ -167,20 +168,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <span className="status-dot" />{isAdminMode ? "sesja administratora" : isAuthenticated ? "konto aktywne" : "wymagane logowanie"}
             </span>
 
-            <form
-              className="shell-logout-form"
-              action="/api/v1/auth/logout"
-              method="post"
-            >
-              <button
-                type="submit"
-                className="shell-logout-button"
-                title="Zakończ sesję i wróć do logowania"
+            {hasValidSession && (
+              <form
+                className="shell-logout-form"
+                action="/api/v1/auth/logout"
+                method="post"
               >
-                <span aria-hidden="true">↪</span>
-                Wyloguj się
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  className="shell-logout-button"
+                  title="Zakończ sesję i wróć do logowania"
+                >
+                  <span aria-hidden="true">↪</span>
+                  Wyloguj się
+                </button>
+              </form>
+            )}
           </div>
         </header>
 
