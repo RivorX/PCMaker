@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { hasGuestConfigurationDraft, readConfigurationHandoff } from "@/lib/configuration-handoff";
@@ -332,10 +333,7 @@ export default function LoginPage() {
     <main className="auth-page">
       <section className="auth-visual">
         <Link href="/" className="auth-brand">
-          <span className="auth-brand-icon">PC</span>
-          <span>
-            PC<span className="auth-brand-accent">maker</span>
-          </span>
+          <Image src="/brand/pcmaker-logo.png" alt="PCMaker" width={1314} height={365} sizes="172px" />
         </Link>
 
         <div className="auth-visual-content">
@@ -400,10 +398,7 @@ export default function LoginPage() {
       <section className="auth-form-side">
         <div className="auth-form-container">
           <div className="auth-mobile-brand">
-            <span className="auth-brand-icon">PC</span>
-            <span>
-              PC<span className="auth-brand-accent">maker</span>
-            </span>
+            <Image src="/brand/pcmaker-logo.png" alt="PCMaker" width={1314} height={365} sizes="172px" />
           </div>
 
           <div className="auth-heading">

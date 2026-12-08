@@ -1,8 +1,24 @@
 import "server-only";
+import { existsSync } from "node:fs";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getDataConnect } from "firebase-admin/data-connect";
 
 const projectId = process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "pcmaker-b0b0a";
+const renderCredentialPath = "/etc/secrets/firebase-admin.json";
+const localCredentialPath = "./secrets/firebase-admin.json";
+if (
+  process.env.RENDER === "true" &&
+  process.env.GOOGLE_APPLICATION_CREDENTIALS === undefined &&
+  existsSync(renderCredentialPath)
+) {
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = renderCredentialPath;
+} else if (
+  process.env.RENDER !== "true" &&
+  process.env.GOOGLE_APPLICATION_CREDENTIALS === undefined &&
+  existsSync(localCredentialPath)
+) {
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = localCredentialPath;
+}
 if (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID && projectId !== process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) {
   throw new Error("FIREBASE_PROJECT_ID i NEXT_PUBLIC_FIREBASE_PROJECT_ID muszą wskazywać ten sam projekt.");
 }

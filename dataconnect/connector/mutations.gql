@@ -2,7 +2,7 @@
 # Mutations dla Firebase Data Connect (Projekt PCMaker)
 # ==============================================================================
 
-# Tworzenie nowego użytkownika
+# Konto tworzy wyłącznie serwer w POST /api/v1/auth/register.
 mutation CreateUser(
   $firstName: String!
   $lastName: String!
@@ -13,7 +13,7 @@ mutation CreateUser(
     @retired(
       reason: "Role is no longer provided by the client. Registration always creates a CLIENT account; assigning ADMIN requires a separate administrative operation performed on the server side."
     )
-) @auth(level: PUBLIC, insecureReason: "Public registration operation.") {
+) @auth(level: NO_ACCESS) {
   user_insert(
     data: {
       firstName: $firstName
@@ -25,6 +25,7 @@ mutation CreateUser(
       # zawsze tworzy konto CLIENT; nadanie ADMIN wymaga osobnej operacji
       # administracyjnej wykonywanej po stronie serwera.
       role: CLIENT
+      isActive: false
     }
   )
 }

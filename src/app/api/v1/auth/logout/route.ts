@@ -2,14 +2,14 @@
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE } from "@/lib/auth";
 
-export async function POST(request: Request) {
-  const host = request.headers.get("host") || "localhost:3000";
-  const protocol = request.headers.get("x-forwarded-proto") || "http";
-
-  const response = NextResponse.redirect(
-    `${protocol}://${host}/`,
-    { status: 303, headers: { "Cache-Control": "private, no-store" } },
-  );
+export async function POST() {
+  const response = new NextResponse(null, {
+    status: 303,
+    headers: {
+      Location: "/",
+      "Cache-Control": "private, no-store",
+    },
+  });
 
   response.cookies.set(SESSION_COOKIE, "", {
     httpOnly: true,

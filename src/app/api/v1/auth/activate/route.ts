@@ -1,6 +1,7 @@
 
 import { createHash } from "crypto";
 import { adminDataConnect } from "@/lib/firebase-admin";
+import { getAppUrl } from "@/lib/app-url";
 
 interface GetAuthTokenData {
   authTokens: {
@@ -22,7 +23,7 @@ interface GetAuthTokenVariables {
 }
 
 function redirectToLogin(status: string) {
-  const appUrl = process.env.APP_URL;
+  const appUrl = getAppUrl();
 
   if (!appUrl) {
     throw new Error("Missing APP_URL environment variable.");
