@@ -115,6 +115,25 @@ export interface CreateServiceTicketVariables {
   priority?: TicketPriority | null;
 }
 
+export interface GetCreatedServiceTicketData {
+  serviceTickets: ({
+    id: UUIDString;
+    clientId: UUIDString;
+    ticketNumber: string;
+    serviceTypeId: UUIDString;
+    title: string;
+    description: string;
+    deviceName?: string | null;
+    deviceSerialNumber?: string | null;
+    priority: TicketPriority;
+  } & ServiceTicket_Key)[];
+}
+
+export interface GetCreatedServiceTicketVariables {
+  clientId: UUIDString;
+  ticketNumber: string;
+}
+
 export interface GetServiceStaffData {
   users: ({
     id: UUIDString;
@@ -430,6 +449,18 @@ export const getServiceTicketByIdRef: GetServiceTicketByIdRef;
 
 export function getServiceTicketById(vars: GetServiceTicketByIdVariables, options?: ExecuteQueryOptions): QueryPromise<GetServiceTicketByIdData, GetServiceTicketByIdVariables>;
 export function getServiceTicketById(dc: DataConnect, vars: GetServiceTicketByIdVariables, options?: ExecuteQueryOptions): QueryPromise<GetServiceTicketByIdData, GetServiceTicketByIdVariables>;
+
+interface GetCreatedServiceTicketRef {
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: GetCreatedServiceTicketVariables): QueryRef<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
+  /* Allow users to pass in custom DataConnect instances */
+  (dc: DataConnect, vars: GetCreatedServiceTicketVariables): QueryRef<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
+  operationName: string;
+}
+export const getCreatedServiceTicketRef: GetCreatedServiceTicketRef;
+
+export function getCreatedServiceTicket(vars: GetCreatedServiceTicketVariables, options?: ExecuteQueryOptions): QueryPromise<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
+export function getCreatedServiceTicket(dc: DataConnect, vars: GetCreatedServiceTicketVariables, options?: ExecuteQueryOptions): QueryPromise<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
 
 interface ListAvailableServiceTicketsRef {
   /* Allow users to create refs without passing in DataConnect */

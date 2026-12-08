@@ -54,6 +54,22 @@ query GetServiceTicketById($id: UUID!) @auth(level: NO_ACCESS) {
   }
 }
 
+# Odczyt wyniku wcześniejszej próby utworzenia. Pola formularza są niezmienne
+# podczas przyjmowania zgłoszenia i dalszej pracy serwisu.
+query GetCreatedServiceTicket($clientId: UUID!, $ticketNumber: String!) @auth(level: NO_ACCESS) {
+  serviceTickets(where: { clientId: { eq: $clientId }, ticketNumber: { eq: $ticketNumber } }, limit: 1) {
+    id
+    clientId
+    ticketNumber
+    serviceTypeId
+    title
+    description
+    deviceName
+    deviceSerialNumber
+    priority
+  }
+}
+
 # Kolejka pracowników: wyłącznie nowe zgłoszenia bez przypisanego technika.
 query ListAvailableServiceTickets($statuses: [TicketStatus!], $number: String, $limit: Int! = 11, $offset: Int! = 0) @auth(level: NO_ACCESS) {
   serviceTickets(

@@ -60,6 +60,8 @@ Next.js używa osobnego katalogu `.next-local`. `dev:local` uruchamia Webpack,
 aby uniknąć zaobserwowanej lokalnie pętli przeładowań Turbopacka.
 Zmiany schematu i operacji Data Connect
 są ładowane lokalnie przez emulator; wdrożenie do chmury nie jest potrzebne.
+Po uruchomieniu emulatora, seeda i aplikacji wykonaj `npm run check:service-tickets`,
+aby sprawdzić przepływ zgłoszeń i widoczność danych dla poszczególnych ról.
 Sprawdzenia można wykonywać ręcznie na `/serwis` lub doraźnie przez API, bez plików testów.
 
 ## Style interfejsu

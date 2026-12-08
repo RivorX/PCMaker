@@ -1,5 +1,5 @@
 import type { TicketPriority } from "@/types/api";
-import { isTicketPriority } from "@/lib/service-ticket-validation";
+import { isTicketPriority, normalizeTicketUuid } from "@/lib/service-ticket-validation";
 
 export const CONFIGURATION_DRAFT_VERSION = 1;
 export const SERVICE_DRAFT_VERSION = 2;
@@ -55,6 +55,7 @@ export interface ConfigurationDraft {
 
 export interface ServiceDraft {
   version: typeof SERVICE_DRAFT_VERSION;
+  idempotencyKey?: string;
   title: string;
   serviceTypeId: string;
   deviceName: string;
@@ -160,6 +161,7 @@ export const parseServiceDraft = (raw: string | null): ServiceDraft | null => {
     }
     return {
       version: SERVICE_DRAFT_VERSION,
+      idempotencyKey: isString(parsed.idempotencyKey) ? normalizeTicketUuid(parsed.idempotencyKey) ?? undefined : undefined,
       title: parsed.title.slice(0, 200),
       serviceTypeId: parsed.serviceTypeId.slice(0, 36),
       deviceName: parsed.deviceName.slice(0, 200),

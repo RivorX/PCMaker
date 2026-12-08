@@ -13,20 +13,20 @@ zgodnie z [README](../README.md). Ten wariant automatycznie konfiguruje sesję,
 lokalną bazę i dane przykładowe. Poniższe wymagania dotyczą środowiska zdalnego.
 
 - `SESSION_SECRET` (co najmniej 32 znaki) i poświadczenia Firebase Admin zgodnie z README.
-- Wdrożone operacje Data Connect: `GetUserByEmail`, `ListServiceTypes`, `CreateServiceTicket`
-  oraz aktualna wersja `ListServiceTickets` z wymaganym `clientId` i paginacją
-  i `GetServiceTicketById` zwracające właściciela, przypisanie, usługę i historię.
-  Obsługa pracownika używa `ListAvailableServiceTickets`, `ListAssignedServiceTickets`,
-  `ClaimServiceTicket` i `ChangeServiceTicketStatus` (wszystkie `NO_ACCESS`).
+- Współdzielony konektor `default` z działającymi operacjami `GetUserByEmail` i
+  `ListServiceTypes` oraz aktualny konektor `service-tickets`, zgodny z operacjami
+  w `dataconnect/service-tickets`. Pełny odbiór wymaga także operacji listowania
+  zgłoszeń i pracowników dla administratora, przypisania, anulowania i wyceny.
 - Aktywne konto w tabeli `users` oraz przynajmniej jeden aktywny rekord `service_types`.
   API nie tworzy przykładowych usług automatycznie; przy pustej tabeli formularz pokazuje brak usług.
 - Ponowne logowanie po aktualizacji: nowe sesje zawierają `User.id` w podpisanym polu JWT `sub`.
   Starsze sesje nadal działają w aplikacji, ale nie pozwalają tworzyć zgłoszeń.
 
 Operacje zgłoszeń korzystają z konektora `service-tickets`. Logowanie, rejestracja i katalog usług pozostają na współdzielonym konektorze `default`. Przy różnych wersjach innych modułów CLI może zgłosić niezgodność. Sprawdź zakres zmian przed wdrożeniem, nie wymuszaj wdrożenia całej usługi. SDK w repozytorium
-zostało wygenerowane ponownie. Nie ma zmian schematu bazy. Samo zbudowanie aplikacji
-nie wdraża konektora do Firebase. Przed użyciem listy i szczegółów w środowisku zdalnym wdróż
-aktualną wersję konektora (polecenie wykonuje zdalne wdrożenie):
+zostało wygenerowane ponownie. Dotychczasowy schemat bazy wystarcza do ponawiania
+wysyłki. Przed opublikowaniem aplikacji wdróż aktualny konektor `service-tickets`,
+który zawiera `GetCreatedServiceTicket` wymagane przez formularz (polecenie
+wykonuje zdalne wdrożenie):
 
 ```powershell
 npx firebase deploy --only dataconnect:pcmaker-service:service-tickets --project pcmaker-b0b0a
@@ -286,8 +286,10 @@ Serwer ponownie sprawdza aktywność konta oraz zgodność jego UUID z podpisan�
 Właściciel pochodzi wyłącznie z tej weryfikacji. Status początkowy `NEW` i data
 utworzenia są ustawiane przez domyślne wartości modelu bazy.
 
-Numer `SRV-` + 24 znaki szesnastkowe jest generowany kryptograficznie po stronie
-serwera. Unikalność jest dodatkowo wymuszana przez ograniczenie bazy.
+Numer ma format `SRV-` z 24 znakami szesnastkowymi. Bez nagłówka `Idempotency-Key`
+serwer losuje numer dla każdego żądania. Dla żądania z nagłówkiem serwer wylicza
+numer z identyfikatora konta i klucza. Ograniczenie unikalności w bazie gwarantuje
+jeden zapis, także przy równoczesnych żądaniach z tym samym kluczem.
 
 Odpowiedź `201 Created`:
 
@@ -306,11 +308,19 @@ Odpowiedź `201 Created`:
 | `400` | Niepoprawny JSON, walidacja pól lub niedostępny typ usługi |
 | `401` | Brak poprawnej sesji / sesja wygasła |
 | `403` | Brak powiązania konta z bazą, nieaktywne/usunięte konto, niezgodność UUID lub żądanie cross-site |
+| `409` | Ten sam `Idempotency-Key` jest już przypisany do innych danych zgłoszenia tego konta |
 | `415` | Inny format niż JSON |
 | `503` | Nie udało się potwierdzić operacji w Data Connect |
 
 Błędy mają `error`, `message` i opcjonalne `fields` z komunikatami dla pól formularza.
 API nie zwraca hasha hasła ani innych danych odczytanych podczas weryfikacji konta.
+
+Opcjonalny nagłówek `Idempotency-Key` przyjmuje UUID w takim samym formacie jak
+`serviceTypeId`. Pierwszy zapis z takim kluczem zwraca `201`. Ponowienie na tym
+samym koncie i z tymi samymi danymi po walidacji zwraca `200` z tym samym `id`,
+numerem i początkowym statusem `NEW`. Bieżący status udostępnia endpoint szczegółów.
+Jeśli dane się różnią, API zwraca `409 idempotency_conflict`. Nieprawidłowy klucz
+zwraca `400 invalid_idempotency_key`. Po `503` zachowaj klucz i dane do ponowienia.
 
 ## Formularz i drafty
 
@@ -323,16 +333,56 @@ Drafty używają klucza `pcmaker:service-draft:v2`. Odczyt v1 zachowuje opis, sp
 i priorytet (`critical` → `URGENT`); użytkownik musi uzupełnić tytuł i wybrać usługę.
 Po zapisie v2 stary klucz jest usuwany.
 
-Nie ma jeszcze idempotencji między żądaniami. Przycisk jest blokowany w trakcie
-wysyłki, ale ponowienie żądania po utracie odpowiedzi może utworzyć drugie zgłoszenie.
+Formularz zapisuje klucz razem z wersją roboczą przed wysyłką. Ponowienie z tymi
+samymi danymi korzysta z tego klucza, również po wczytaniu zapisanej wersji.
+Edycja pól rozpoczyna nową próbę z nowym kluczem, a potwierdzony zapis czyści
+formularz i klucz.
 
-## Weryfikacja
+## Odbiór SCRUM-20 i SCRUM-47
+
+Test lokalny sprawdza cykl zgłoszenia, ponawianie wysyłki i zakres widoczności przez HTTP, używając
+osobnych sesji właściciela, drugiego klienta, technika i administratora. Uruchom
+`npm run emulator`, `npm run seed:local` i `npm run dev:local` zgodnie z README,
+a następnie wykonaj:
+
+```powershell
+npm run check:service-tickets
+```
+
+Skrypt korzysta z `127.0.0.1:3001` i kont `@pcmaker.local` z seeda. Każde
+uruchomienie tworzy dwa zgłoszenia z fikcyjnymi danymi i wypisuje ich numery.
+
+Do odbioru na wspólnej bazie uruchom aplikację według [README](../README.md#testowanie-panelu-ze-wspólną-bazą-firebase).
+Potrzebujesz dwóch aktywnych kont klientów, technika i konta `ADMIN` z tabeli
+`users`. Do przekazania użyj drugiego pracownika serwisu lub tego administratora.
+Otwórz osobny profil przeglądarki dla każdego konta i używaj usługi **Diagnostyka
+testowa** oraz fikcyjnych danych.
+
+| Rola i czynność | Kryterium odbioru |
+| --- | --- |
+| Klient wysyła zgłoszenie z `/serwis` | Otrzymuje numer i widzi własne zgłoszenie `NEW` na liście oraz jego szczegóły. Drugi klient nie widzi tego zgłoszenia na liście i otrzymuje `404` dla jego szczegółów. |
+| Technik otwiera kolejkę `/serwis/praca` | Widzi podsumowanie nowego zgłoszenia. API kolejki nie zwraca opisu, numeru seryjnego, kosztów ani identyfikatora klienta. Szczegóły są dostępne po przyjęciu zgłoszenia. |
+| Technik przyjmuje zgłoszenie i zapisuje status oraz wycenę | Zgłoszenie znika z kolejki i trafia do „Moich zadań” ze statusem `ACCEPTED`. Technik zmienia status na `IN_PROGRESS` i ustawia koszt szacunkowy. Klient widzi status, koszt i wpisy historii, a edycja kosztów z jego konta zwraca `403`. |
+| Administrator otwiera `/admin/zgloszenia` i przydziela drugie zgłoszenie w stanie `NEW` | Widzi oba zgłoszenia i listę aktywnych pracowników. Drugie zgłoszenie przechodzi do `ACCEPTED` i trafia do wybranego pracownika. Klient i technik nie mają dostępu do listy administracyjnej. |
+| Administrator przekazuje pierwsze zgłoszenie | Zgłoszenie zachowuje status i wycenę. Znika z „Moich zadań” poprzedniego technika, a jego odczyt szczegółów zwraca `404`. Nowy pracownik widzi zgłoszenie w swoich zadaniach, a właściciel widzi przekazanie w historii. |
+
+Zapisz w SCRUM-20 i SCRUM-47 commit aplikacji, datę, numery testowych zgłoszeń
+i wynik każdego kryterium na wspólnej bazie. Wynik skryptu potwierdza działanie
+w emulatorze. Odbiór wspólnej bazy wymaga osobnego przejścia powyższych kroków.
+
+### Wynik odbioru na wspólnym Firebase
+
+8 grudnia 2026 r. na `pcmaker-b0b0a` przetestowano lokalną kompilację
+aplikacji z aktualnym konektorem `pcmaker-service/service-tickets`.
+Równoczesna wysyłka z tym samym kluczem zwróciła jeden numer i jeden
+identyfikator zgłoszenia. Zmienione dane z tym samym kluczem zwróciły `409`.
+Test potwierdził też widoczność danych dla klienta, przyjęcie, status i
+wycenę dla technika oraz przydzielenie i przekazanie przez administratora.
+Po teście usunięto dwa zgłoszenia, ich historię i cztery konta testowe.
+
+## Weryfikacja kompilacji
 
 ```powershell
 npm run typecheck
 npm run build
 ```
-
-Kontrole zachowania API można wykonywać doraźnie, bez utrzymywania plików testowych
-w repozytorium. Przy sprawdzaniu zapisu używaj konta i typu usługi przeznaczonych
-do weryfikacji; poprawne żądanie tworzy rzeczywisty rekord zgłoszenia.

@@ -139,6 +139,21 @@ exports.getServiceTicketById = function getServiceTicketById(dcOrVars, varsOrOpt
 }
 ;
 
+const getCreatedServiceTicketRef = (dcOrVars, vars) => {
+  const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars, true);
+  dcInstance._useGeneratedSdk();
+  return queryRef(dcInstance, 'GetCreatedServiceTicket', inputVars);
+}
+getCreatedServiceTicketRef.operationName = 'GetCreatedServiceTicket';
+exports.getCreatedServiceTicketRef = getCreatedServiceTicketRef;
+
+exports.getCreatedServiceTicket = function getCreatedServiceTicket(dcOrVars, varsOrOptions, options) {
+
+  const { dc: dcInstance, vars: inputVars, options: inputOpts } = validateArgsWithOptions(connectorConfig, dcOrVars, varsOrOptions, options, true, true);
+  return executeQuery(getCreatedServiceTicketRef(dcInstance, inputVars), inputOpts && { fetchPolicy: inputOpts.fetchPolicy });
+}
+;
+
 const listAvailableServiceTicketsRef = (dcOrVars, vars) => {
   const { dc: dcInstance, vars: inputVars} = validateArgs(connectorConfig, dcOrVars, vars);
   dcInstance._useGeneratedSdk();
