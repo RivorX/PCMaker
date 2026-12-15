@@ -14,7 +14,7 @@ If a user is not using a supported framework, they can use the generated SDK dir
 Here's an example of how to use it with the first 5 operations:
 
 ```js
-import { createServiceTicket, claimServiceTicket, changeServiceTicketStatus, cancelOwnServiceTicket, assignServiceTicket, updateServiceTicketCosts, listServiceTickets, getServiceTicketById, listAvailableServiceTickets, listAssignedServiceTickets } from '@pcmaker/tickets';
+import { createServiceTicket, claimServiceTicket, changeServiceTicketStatus, cancelOwnServiceTicket, assignServiceTicket, updateServiceTicketCosts, listServiceTickets, getServiceTicketById, getCreatedServiceTicket, listAvailableServiceTickets } from '@pcmaker/tickets';
 
 
 // Operation CreateServiceTicket:  For variables, look at type CreateServiceTicketVars in ../index.d.ts
@@ -41,11 +41,11 @@ const { data } = await ListServiceTickets(dataConnect, listServiceTicketsVars);
 // Operation GetServiceTicketById:  For variables, look at type GetServiceTicketByIdVars in ../index.d.ts
 const { data } = await GetServiceTicketById(dataConnect, getServiceTicketByIdVars);
 
+// Operation GetCreatedServiceTicket:  For variables, look at type GetCreatedServiceTicketVars in ../index.d.ts
+const { data } = await GetCreatedServiceTicket(dataConnect, getCreatedServiceTicketVars);
+
 // Operation ListAvailableServiceTickets:  For variables, look at type ListAvailableServiceTicketsVars in ../index.d.ts
 const { data } = await ListAvailableServiceTickets(dataConnect, listAvailableServiceTicketsVars);
-
-// Operation ListAssignedServiceTickets:  For variables, look at type ListAssignedServiceTicketsVars in ../index.d.ts
-const { data } = await ListAssignedServiceTickets(dataConnect, listAssignedServiceTicketsVars);
 
 
 ```

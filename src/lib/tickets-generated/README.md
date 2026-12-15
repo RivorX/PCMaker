@@ -10,6 +10,7 @@ This README will guide you through the process of using the generated JavaScript
 - [**Queries**](#queries)
   - [*ListServiceTickets*](#listservicetickets)
   - [*GetServiceTicketById*](#getserviceticketbyid)
+  - [*GetCreatedServiceTicket*](#getcreatedserviceticket)
   - [*ListAvailableServiceTickets*](#listavailableservicetickets)
   - [*ListAssignedServiceTickets*](#listassignedservicetickets)
   - [*ListAllServiceTickets*](#listallservicetickets)
@@ -345,6 +346,128 @@ console.log(data.serviceTicket);
 executeQuery(ref).then((response) => {
   const data = response.data;
   console.log(data.serviceTicket);
+});
+```
+
+## GetCreatedServiceTicket
+You can execute the `GetCreatedServiceTicket` query using the following action shortcut function, or by calling `executeQuery()` after calling the following `QueryRef` function, both of which are defined in [tickets-generated/index.d.ts](./index.d.ts):
+```typescript
+getCreatedServiceTicket(vars: GetCreatedServiceTicketVariables, options?: ExecuteQueryOptions): QueryPromise<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
+
+interface GetCreatedServiceTicketRef {
+  ...
+  /* Allow users to create refs without passing in DataConnect */
+  (vars: GetCreatedServiceTicketVariables): QueryRef<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
+}
+export const getCreatedServiceTicketRef: GetCreatedServiceTicketRef;
+```
+You can also pass in a `DataConnect` instance to the action shortcut function or `QueryRef` function.
+```typescript
+getCreatedServiceTicket(dc: DataConnect, vars: GetCreatedServiceTicketVariables, options?: ExecuteQueryOptions): QueryPromise<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
+
+interface GetCreatedServiceTicketRef {
+  ...
+  (dc: DataConnect, vars: GetCreatedServiceTicketVariables): QueryRef<GetCreatedServiceTicketData, GetCreatedServiceTicketVariables>;
+}
+export const getCreatedServiceTicketRef: GetCreatedServiceTicketRef;
+```
+
+If you need the name of the operation without creating a ref, you can retrieve the operation name by calling the `operationName` property on the getCreatedServiceTicketRef:
+```typescript
+const name = getCreatedServiceTicketRef.operationName;
+console.log(name);
+```
+
+### Variables
+The `GetCreatedServiceTicket` query requires an argument of type `GetCreatedServiceTicketVariables`, which is defined in [tickets-generated/index.d.ts](./index.d.ts). It has the following fields:
+
+```typescript
+export interface GetCreatedServiceTicketVariables {
+  clientId: UUIDString;
+  ticketNumber: string;
+}
+```
+### Return Type
+Recall that executing the `GetCreatedServiceTicket` query returns a `QueryPromise` that resolves to an object with a `data` property.
+
+The `data` property is an object of type `GetCreatedServiceTicketData`, which is defined in [tickets-generated/index.d.ts](./index.d.ts). It has the following fields:
+```typescript
+export interface GetCreatedServiceTicketData {
+  serviceTickets: ({
+    id: UUIDString;
+    clientId: UUIDString;
+    ticketNumber: string;
+    serviceTypeId: UUIDString;
+    title: string;
+    description: string;
+    deviceName?: string | null;
+    deviceSerialNumber?: string | null;
+    priority: TicketPriority;
+  } & ServiceTicket_Key)[];
+}
+```
+### Using `GetCreatedServiceTicket`'s action shortcut function
+
+```typescript
+import { getDataConnect } from 'firebase/data-connect';
+import { connectorConfig, getCreatedServiceTicket, GetCreatedServiceTicketVariables } from '@pcmaker/tickets';
+
+// The `GetCreatedServiceTicket` query requires an argument of type `GetCreatedServiceTicketVariables`:
+const getCreatedServiceTicketVars: GetCreatedServiceTicketVariables = {
+  clientId: ...,
+  ticketNumber: ...,
+};
+
+// Call the `getCreatedServiceTicket()` function to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await getCreatedServiceTicket(getCreatedServiceTicketVars);
+// Variables can be defined inline as well.
+const { data } = await getCreatedServiceTicket({ clientId: ..., ticketNumber: ..., });
+
+// You can also pass in a `DataConnect` instance to the action shortcut function.
+const dataConnect = getDataConnect(connectorConfig);
+const { data } = await getCreatedServiceTicket(dataConnect, getCreatedServiceTicketVars);
+
+console.log(data.serviceTickets);
+
+// Or, you can use the `Promise` API.
+getCreatedServiceTicket(getCreatedServiceTicketVars).then((response) => {
+  const data = response.data;
+  console.log(data.serviceTickets);
+});
+```
+
+### Using `GetCreatedServiceTicket`'s `QueryRef` function
+
+```typescript
+import { getDataConnect, executeQuery } from 'firebase/data-connect';
+import { connectorConfig, getCreatedServiceTicketRef, GetCreatedServiceTicketVariables } from '@pcmaker/tickets';
+
+// The `GetCreatedServiceTicket` query requires an argument of type `GetCreatedServiceTicketVariables`:
+const getCreatedServiceTicketVars: GetCreatedServiceTicketVariables = {
+  clientId: ...,
+  ticketNumber: ...,
+};
+
+// Call the `getCreatedServiceTicketRef()` function to get a reference to the query.
+const ref = getCreatedServiceTicketRef(getCreatedServiceTicketVars);
+// Variables can be defined inline as well.
+const ref = getCreatedServiceTicketRef({ clientId: ..., ticketNumber: ..., });
+
+// You can also pass in a `DataConnect` instance to the `QueryRef` function.
+const dataConnect = getDataConnect(connectorConfig);
+const ref = getCreatedServiceTicketRef(dataConnect, getCreatedServiceTicketVars);
+
+// Call `executeQuery()` on the reference to execute the query.
+// You can use the `await` keyword to wait for the promise to resolve.
+const { data } = await executeQuery(ref);
+
+console.log(data.serviceTickets);
+
+// Or, you can use the `Promise` API.
+executeQuery(ref).then((response) => {
+  const data = response.data;
+  console.log(data.serviceTickets);
 });
 ```
 

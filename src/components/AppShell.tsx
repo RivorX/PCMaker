@@ -1,6 +1,7 @@
 
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -84,7 +85,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <div className="app-frame">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">P</span>
+          <span className="brand-mark">
+            <Image src="/brand/pcmaker-mark.png" alt="" width={330} height={264} sizes="40px" />
+          </span>
           <span>
             <strong>PCMaker</strong>
             <small>centrum sprzętu</small>

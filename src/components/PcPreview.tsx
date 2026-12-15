@@ -195,7 +195,7 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
       </div>
       <div className={styles.layoutFooter}>
         <div className={styles.layoutHeading}><label htmlFor="pc-layout-range">WIDOK ELEMENTÓW</label><output htmlFor="pc-layout-range">{layoutProgress}%</output></div>
-        <div className={styles.layoutSliderRow}><span className={styles.layoutEndpoint}>Złożony komputer</span><input id="pc-layout-range" className={styles.layoutRange} type="range" min="0" max="100" value={layoutProgress} onChange={(event) => setLayout(Number(event.currentTarget.value))} aria-label="Rozłożenie elementów komputera" style={{ background: `linear-gradient(90deg, #50cfc2 0%, #50cfc2 ${layoutProgress}%, rgba(196, 215, 226, .2) ${layoutProgress}%, rgba(196, 215, 226, .2) 100%)` }} disabled={loadState !== "ready"} /><span className={styles.layoutEndpoint}>Siatka części</span></div>
+        <div className={styles.layoutSliderRow}><span className={styles.layoutEndpoint}>Złożony komputer</span><input id="pc-layout-range" className={styles.layoutRange} type="range" min="0" max="100" value={layoutProgress} onChange={(event) => setLayout(Number(event.currentTarget.value))} aria-label="Rozłożenie elementów komputera" style={{ background: `linear-gradient(90deg, var(--teal-light) 0%, var(--teal-light) ${layoutProgress}%, color-mix(in srgb, var(--ink-inverse-soft) 20%, transparent) ${layoutProgress}%, color-mix(in srgb, var(--ink-inverse-soft) 20%, transparent) 100%)` }} disabled={loadState !== "ready"} /><span className={styles.layoutEndpoint}>Siatka części</span></div>
       </div>
     </div>
   );

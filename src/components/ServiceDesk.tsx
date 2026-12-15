@@ -51,7 +51,7 @@ export default function ServiceDesk() {
   }, [loadAttempt]);
 
   const update = (patch: Partial<ServiceDraft>) => {
-    setDraft((current) => ({ ...current, ...patch, updatedAt: new Date().toISOString() }));
+    setDraft((current) => ({ ...current, ...patch, idempotencyKey: undefined, updatedAt: new Date().toISOString() }));
     setSavedAt(null);
     setSaveError(null);
     setSubmitError(null);
@@ -82,8 +82,6 @@ export default function ServiceDesk() {
     setFieldErrors({});
     setNeedsLogin(false);
     setCreated(null);
-    // Preserve the form if the request fails or the session has expired.
-    saveServiceDraft(draft);
     const payload: CreateServiceTicketRequest = {
       title: draft.title,
       serviceTypeId: draft.serviceTypeId,
@@ -93,9 +91,15 @@ export default function ServiceDesk() {
       priority: draft.priority,
     };
     try {
+      const idempotencyKey = draft.idempotencyKey ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, "0")).join("");
+      // Keep the same key with the draft when the response is lost or the session expires.
+      const pendingDraft = { ...draft, idempotencyKey };
+      setDraft(pendingDraft);
+      saveServiceDraft(pendingDraft);
       const response = await fetch("/api/v1/service-tickets", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
@@ -113,7 +117,7 @@ export default function ServiceDesk() {
       setSavedAt(null);
       setSaveError(saveServiceDraft(empty) ? null : "Zgłoszenie zostało zapisane w bazie, ale nie udało się wyczyścić lokalnej wersji roboczej.");
     } catch {
-      setSubmitError("Nie udało się potwierdzić zapisu zgłoszenia. Formularz pozostaje uzupełniony; ponowne wysłanie może utworzyć kolejne zgłoszenie.");
+      setSubmitError("Nie udało się potwierdzić zapisu zgłoszenia. Ponów wysyłkę bez zmieniania danych formularza.");
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
