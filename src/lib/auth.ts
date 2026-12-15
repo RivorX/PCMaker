@@ -13,6 +13,8 @@ type SessionData = {
   username: string;
   role: UserRole;
   userId?: string;
+  firstName?: string;
+  lastName?: string;
 };
 
 const VALID_ROLES: UserRole[] = ["CLIENT", "TECHNICIAN", "ADMIN"];
@@ -56,63 +58,82 @@ function getUserSessionsKey(userId: string): string {
 }
 
 function parseSessionData(value: unknown): SessionData | null {
-  if (typeof value !== "string") return null;
+  let parsed: unknown;
 
-  try {
-    const parsed: unknown = JSON.parse(value);
-
-    if (!parsed || typeof parsed !== "object") return null;
-
-    const data = parsed as Record<string, unknown>;
-
-    if (
-      typeof data.username !== "string" ||
-      !data.username ||
-      typeof data.role !== "string" ||
-      !VALID_ROLES.includes(data.role as UserRole)
-    ) {
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
       return null;
     }
-
-    let userId: string | undefined;
-
-    if (data.userId !== undefined) {
-      if (typeof data.userId !== "string") return null;
-
-      const normalizedUserId = normalizeUserId(data.userId);
-
-      if (!normalizedUserId) return null;
-
-      userId = normalizedUserId;
-    }
-
-    return {
-      username: data.username,
-      role: data.role as UserRole,
-      userId,
-    };
-  } catch {
+  } else if (value && typeof value === "object") {
+    parsed = value;
+  } else {
     return null;
   }
+
+  if (!parsed || typeof parsed !== "object") return null;
+
+  const data = parsed as Record<string, unknown>;
+
+  if (
+    typeof data.username !== "string" ||
+    !data.username ||
+    typeof data.role !== "string" ||
+    !VALID_ROLES.includes(data.role as UserRole)
+  ) {
+    return null;
+  }
+
+  let userId: string | undefined;
+
+  if (data.userId !== undefined) {
+    if (typeof data.userId !== "string") return null;
+
+    const normalizedUserId = normalizeUserId(data.userId);
+
+    if (!normalizedUserId) return null;
+
+    userId = normalizedUserId;
+  }
+
+  if (
+    (data.firstName !== undefined &&
+      typeof data.firstName !== "string") ||
+    (data.lastName !== undefined &&
+      typeof data.lastName !== "string")
+  ) {
+    return null;
+  }
+
+  return {
+    username: data.username,
+    role: data.role as UserRole,
+    userId,
+    firstName: data.firstName as string | undefined,
+    lastName: data.lastName as string | undefined,
+  };
 }
 
-  export async function createSession(
-    username: string,
-    role: UserRole = "CLIENT",
-    userId?: string,
-    durationSeconds: number = SESSION_DURATION
-  ): Promise<string> {
-    if (!username.trim() || !VALID_ROLES.includes(role)) {
-      throw new Error("Nieprawidłowe dane sesji.");
-    }
+export async function createSession(
+  username: string,
+  role: UserRole = "CLIENT",
+  userId?: string,
+  durationSeconds: number = SESSION_DURATION,
+  firstName?: string,
+  lastName?: string
+): Promise<string> {
+  if (!username.trim() || !VALID_ROLES.includes(role)) {
+    throw new Error("Nieprawidłowe dane sesji.");
+  }
 
-    if (
-      !Number.isInteger(durationSeconds) ||
-      durationSeconds <= 0 ||
-      durationSeconds > REMEMBER_ME_SESSION_DURATION
-    ) {
-      throw new Error("Nieprawidłowy czas trwania sesji.");
-    }
+  if (
+    !Number.isInteger(durationSeconds) ||
+    durationSeconds <= 0 ||
+    durationSeconds > REMEMBER_ME_SESSION_DURATION
+  ) {
+    throw new Error("Nieprawidłowy czas trwania sesji.");
+  }
 
   const sessionDuration =
     role === "ADMIN" ? SESSION_DURATION : durationSeconds;
@@ -122,11 +143,11 @@ function parseSessionData(value: unknown): SessionData | null {
   if (userId !== undefined) {
     const parsedUserId = normalizeUserId(userId);
 
-  if (!parsedUserId) {
-    throw new Error("Nieprawidłowy identyfikator użytkownika.");
-  }
+    if (!parsedUserId) {
+      throw new Error("Nieprawidłowy identyfikator użytkownika.");
+    }
 
-  normalizedUserId = parsedUserId;
+    normalizedUserId = parsedUserId;
   }
 
   const randomBytesArray = crypto.getRandomValues(new Uint8Array(32));
@@ -146,6 +167,8 @@ function parseSessionData(value: unknown): SessionData | null {
     username: username.trim(),
     role,
     userId: normalizedUserId,
+    firstName: firstName?.trim(),
+    lastName: lastName?.trim(),
   };
 
   const sessionKey = getSessionKey(sessionHash);
@@ -192,7 +215,8 @@ export async function verifySession(token?: string) {
 
   try {
     const sessionHash = await hashSessionToken(token);
-    const sessionData = await redis.get<string>(
+
+    const sessionData = await redis.get<unknown>(
       getSessionKey(sessionHash)
     );
 
@@ -215,7 +239,7 @@ export async function deleteSession(token?: string): Promise<void> {
   const sessionKey = getSessionKey(sessionHash);
 
   const sessionData = parseSessionData(
-    await redis.get<string>(sessionKey)
+    await redis.get<unknown>(sessionKey)
   );
 
   await redis.del(sessionKey);

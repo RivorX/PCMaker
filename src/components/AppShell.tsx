@@ -22,12 +22,18 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [hasValidSession, setHasValidSession] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isStaffSession, setIsStaffSession] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   useEffect(() => {
+    setIsProfileMenuOpen(false);
+
     if (pathname === "/") {
       setIsAdminSession(false);
+      setHasValidSession(false);
       setIsAuthenticated(false);
       setIsStaffSession(false);
+      setDisplayName("");
       return;
     }
 
@@ -44,10 +50,24 @@ export default function AppShell({ children }: { children: ReactNode }) {
       .then((data) => {
         if (controller.signal.aborted) return;
 
-        setHasValidSession(data?.authenticated === true);
-        setIsAuthenticated(data?.authenticated === true && data?.user?.canSaveConfigurations === true);
-        setIsAdminSession(data?.authenticated === true && data?.user?.role === "ADMIN");
-        setIsStaffSession(data?.authenticated === true && !!data?.user?.id && isServiceStaff(data.user.role));
+        const authenticated = data?.authenticated === true;
+        const user = data?.user;
+
+        setHasValidSession(authenticated);
+        setIsAuthenticated(
+          authenticated && user?.canSaveConfigurations === true
+        );
+        setIsAdminSession(
+          authenticated && user?.role === "ADMIN"
+        );
+        setIsStaffSession(
+          authenticated && !!user?.id && isServiceStaff(user.role)
+        );
+        setDisplayName(
+          authenticated && typeof user?.displayName === "string"
+            ? user.displayName
+            : ""
+        );
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -55,6 +75,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           setHasValidSession(false);
           setIsAuthenticated(false);
           setIsStaffSession(false);
+          setDisplayName("");
         }
       });
 
@@ -74,19 +95,56 @@ export default function AppShell({ children }: { children: ReactNode }) {
       : item
   );
 
-  if (isStaffSession) currentNavItems.push({ href: "/serwis/praca", label: "Praca serwisu", icon: "✓" });
-  if (isAdminSession && isStaffSession) currentNavItems.push({ href: "/admin/zgloszenia", label: "Nadzór zgłoszeń", icon: "☷" });
+  if (isStaffSession) {
+    currentNavItems.push({
+      href: "/serwis/praca",
+      label: "Praca serwisu",
+      icon: "✓",
+    });
+  }
+
+  if (isAdminSession && isStaffSession) {
+    currentNavItems.push({
+      href: "/admin/zgloszenia",
+      label: "Nadzór zgłoszeń",
+      icon: "☷",
+    });
+  }
 
   if (pathname === "/") {
     return <>{children}</>;
   }
+
+  const profileTitle =
+    displayName ||
+    (isAdminMode
+      ? "Administrator"
+      : isStaffSession
+        ? "Technik"
+        : isAuthenticated
+          ? "Twoje konto"
+          : "Tryb gościa");
+
+  const profileSubtitle = isAdminMode
+    ? "Konto administratora"
+    : isStaffSession
+      ? "Konto serwisu"
+      : isAuthenticated
+        ? "Konto użytkownika"
+        : "Zestawy po zalogowaniu";
 
   return (
     <div className="app-frame">
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark">
-            <Image src="/brand/pcmaker-mark.png" alt="" width={330} height={264} sizes="40px" />
+            <Image
+              src="/brand/pcmaker-mark.png"
+              alt=""
+              width={330}
+              height={264}
+              sizes="40px"
+            />
           </span>
           <span>
             <strong>PCMaker</strong>
@@ -99,9 +157,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <nav className="main-nav" aria-label="Główna nawigacja">
           {currentNavItems.map((item) => {
             const active =
-              (pathname === item.href || pathname.startsWith(`${item.href}/`)) &&
+              (pathname === item.href ||
+                pathname.startsWith(`${item.href}/`)) &&
               !(item.href === "/admin" && pathname !== "/admin") &&
-              !(item.href === "/serwis" && pathname.startsWith("/serwis/praca"));
+              !(
+                item.href === "/serwis" &&
+                pathname.startsWith("/serwis/praca")
+              );
 
             return (
               <Link
@@ -127,24 +189,103 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <span className="status-dot" />
             <div>
               <strong>
-                {isAdminMode ? "Sesja administratora" : isStaffSession ? "Sesja pracownika" : isAuthenticated ? "Konto użytkownika" : "Tryb gościa"}
+                {isAdminMode
+                  ? "Sesja administratora"
+                  : isStaffSession
+                    ? "Sesja pracownika"
+                    : isAuthenticated
+                      ? "Konto użytkownika"
+                      : "Tryb gościa"}
               </strong>
               <small>
-                {isAdminMode ? "Konto administratora" : isStaffSession ? "Konto serwisu" : isAuthenticated ? "Zestawy zapisane w Firebase" : "Zaloguj się, aby zapisywać"}
+                {isAdminMode
+                  ? "Konto administratora"
+                  : isStaffSession
+                    ? "Konto serwisu"
+                    : isAuthenticated
+                      ? "Zestawy zapisane w Firebase"
+                      : "Zaloguj się, aby zapisywać"}
               </small>
             </div>
           </div>
 
-          <div className="profile-chip">
-            <span className="avatar">{isAdminMode ? "AD" : isStaffSession ? "TE" : "TY"}</span>
-            <span>
-              <strong>
-                {isAdminMode ? "Administrator" : isStaffSession ? "Technik" : isAuthenticated ? "Twoje konto" : "Tryb gościa"}
-              </strong>
-              <small>
-                {isAdminMode ? "PCMaker Admin" : isStaffSession ? "Obsługa zgłoszeń" : isAuthenticated ? "Zapis zestawów online" : "Zestawy po zalogowaniu"}
-              </small>
-            </span>
+          <div className="profile-area">
+            {hasValidSession ? (
+              <>
+                <button
+                  type="button"
+                  className="profile-chip profile-trigger"
+                  aria-expanded={isProfileMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() =>
+                    setIsProfileMenuOpen((open) => !open)
+                  }
+                >
+                  <span className="avatar">
+                    {isAdminMode ? "AD" : isStaffSession ? "TE" : "TY"}
+                  </span>
+
+                  <span className="profile-copy">
+                    <strong>{profileTitle}</strong>
+                    <small>{profileSubtitle}</small>
+                  </span>
+
+                  <span
+                    className={`profile-chevron ${
+                      isProfileMenuOpen ? "open" : ""
+                    }`}
+                    aria-hidden="true"
+                  >
+                    ▾
+                  </span>
+                </button>
+
+                {isProfileMenuOpen && (
+                  <div className="profile-menu" role="menu">
+                    <button
+                      type="button"
+                      className="profile-menu-item"
+                      role="menuitem"
+                      disabled
+                    >
+                      <span>Moje zestawy</span>
+                      <small>Wkrótce</small>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="profile-menu-item"
+                      role="menuitem"
+                      disabled
+                    >
+                      <span>Ustawienia</span>
+                      <small>Wkrótce</small>
+                    </button>
+
+                    <div className="profile-menu-divider" />
+
+                    <form
+                      className="profile-menu-logout"
+                      action="/api/v1/auth/logout"
+                      method="post"
+                    >
+                      <button type="submit" role="menuitem">
+                        <span aria-hidden="true">↪</span>
+                        Wyloguj się
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="profile-chip">
+                <span className="avatar">TY</span>
+                <span className="profile-copy">
+                  <strong>Tryb gościa</strong>
+                  <small>Zestawy po zalogowaniu</small>
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -153,40 +294,19 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div className="breadcrumb">
             PCMaker <span>/</span>{" "}
-            {pathname.startsWith("/admin/zgloszenia") ? "Nadzór zgłoszeń" : pathname === "/admin"
-              ? "Panel administratora"
-              : pathname === "/home"
-                ? "Przegląd"
-                : pathname.startsWith("/katalog")
-                  ? "Katalog części"
-                : pathname.startsWith("/serwis/praca")
-                  ? "Praca serwisu"
-                : pathname.startsWith("/serwis")
-                  ? "Serwis sprzętu"
-                  : "Konfigurator"}
-          </div>
-
-          <div className="topbar-actions">
-            <span className="environment-pill">
-              <span className="status-dot" />{isAdminMode ? "sesja administratora" : isAuthenticated ? "konto aktywne" : "wymagane logowanie"}
-            </span>
-
-            {hasValidSession && (
-              <form
-                className="shell-logout-form"
-                action="/api/v1/auth/logout"
-                method="post"
-              >
-                <button
-                  type="submit"
-                  className="shell-logout-button"
-                  title="Zakończ sesję i wróć do logowania"
-                >
-                  <span aria-hidden="true">↪</span>
-                  Wyloguj się
-                </button>
-              </form>
-            )}
+            {pathname.startsWith("/admin/zgloszenia")
+              ? "Nadzór zgłoszeń"
+              : pathname === "/admin"
+                ? "Panel administratora"
+                : pathname === "/home"
+                  ? "Przegląd"
+                  : pathname.startsWith("/katalog")
+                    ? "Katalog części"
+                    : pathname.startsWith("/serwis/praca")
+                      ? "Praca serwisu"
+                      : pathname.startsWith("/serwis")
+                        ? "Serwis sprzętu"
+                        : "Konfigurator"}
           </div>
         </header>
 

@@ -476,3 +476,28 @@ label input::placeholder, label textarea::placeholder { color: var(--line-muted)
 .ticket-filters label { display: grid; gap: 6px; flex: 1 1 190px; min-width: 0; }
 .ticket-filters input, .ticket-filters select { width: 100%; }
 .ticket-actions .ticket-workflow + .ticket-workflow { margin-top: 24px; }
+.profile-area{position:relative;border-top:1px solid color-mix(in srgb,var(--line-muted) 8%,transparent);padding-top:13px}
+.profile-trigger{display:flex;align-items:center;width:100%;min-width:0;padding:0 7px;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;font-family:inherit}
+.profile-trigger:hover{border-radius:7px;background:color-mix(in srgb,var(--card) 6%,transparent)}
+.profile-trigger:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.profile-copy{min-width:0;flex:1}
+.profile-copy strong,.profile-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-chevron{margin-left:auto;color:var(--muted);font-size:13px;transition:transform .18s ease}
+.profile-chevron.open{transform:rotate(180deg)}
+.profile-menu{position:absolute;z-index:20;right:0;bottom:calc(100% + 9px);left:0;overflow:hidden;padding:6px;border:1px solid color-mix(in srgb,var(--line-muted) 22%,transparent);border-radius:9px;background:var(--navy-raised);box-shadow:0 12px 30px color-mix(in srgb,var(--black) 25%,transparent)}
+.profile-menu-item{display:flex;width:100%;min-height:42px;align-items:center;justify-content:space-between;gap:10px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--ink-inverse-soft);font-family:inherit;font-size:11px;font-weight:600;text-align:left}
+.profile-menu-item:hover:not(:disabled){background:color-mix(in srgb,var(--card) 6%,transparent)}
+.profile-menu-item:disabled{cursor:default;opacity:.65}
+.profile-menu-item small{color:var(--muted);font-size:9px;font-weight:400}
+.profile-menu-divider{height:1px;margin:5px 3px;background:color-mix(in srgb,var(--line-muted) 15%,transparent)}
+.profile-menu-logout{margin:0}
+.profile-menu-logout button{display:flex;width:100%;min-height:39px;align-items:center;gap:9px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--red-light,var(--red));font-family:inherit;font-size:11px;font-weight:700;text-align:left;cursor:pointer;transition:background .15s ease}
+.profile-menu-logout button:hover{background:color-mix(in srgb,var(--red) 12%,transparent)}
+.profile-menu-logout button:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.profile-menu-logout button span{font-size:16px}
+@media (max-width:700px){
+  .sidebar-bottom{display:block;margin-top:14px}
+  .connection-card{display:none}
+  .profile-area{padding-top:10px}
+  .profile-menu{bottom:calc(100% + 8px);left:0;width:min(100%,300px)}
+}

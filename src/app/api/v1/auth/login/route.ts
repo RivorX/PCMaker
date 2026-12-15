@@ -22,6 +22,8 @@ const privateHeaders = { "Cache-Control": "private, no-store" };
 type GetUserByEmailData = {
   users: Array<{
     id: string;
+    firstName: string;
+    lastName: string;
     email: string;
     password: string;
     role: string;
@@ -44,7 +46,6 @@ async function resetLoginIdentifierLimit(identifier: string) {
       hashIdentifier(identifier)
     );
   } catch (error) {
-    // Błąd resetowania nie powinien blokować poprawnego logowania.
     console.error(
       "Nie udało się zresetować limitu logowania:",
       error
@@ -258,7 +259,9 @@ export async function POST(request: Request) {
       user.role as UserRole,
       identifier,
       userId,
-      rememberMe
+      rememberMe,
+      user.firstName,
+      user.lastName
     );
   } catch (error) {
     console.error("Błąd logowania:", error);
@@ -275,7 +278,9 @@ async function issueSession(
   role: UserRole,
   resetIdentifier?: string,
   userId?: string,
-  rememberMe: boolean = false
+  rememberMe: boolean = false,
+  firstName?: string,
+  lastName?: string
 ) {
   try {
     const sessionDuration = rememberMe
@@ -286,7 +291,9 @@ async function issueSession(
       username,
       role,
       userId,
-      sessionDuration
+      sessionDuration,
+      firstName,
+      lastName
     );
 
     const cookieStore = await cookies();

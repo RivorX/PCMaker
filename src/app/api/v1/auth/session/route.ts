@@ -10,17 +10,31 @@ export async function GET() {
   if (!session) {
     return Response.json(
       { authenticated: false },
-      { status: 401, headers: { "Cache-Control": "private, no-store" } }
+      {
+        status: 401,
+        headers: { "Cache-Control": "private, no-store" },
+      }
     );
   }
 
-  return Response.json({
-    authenticated: true,
-    user: {
-      username: session.username,
-      role: session.role,
-      canSaveConfigurations: Boolean(session.userId),
-      id: session.userId,
+  const displayName =
+    [session.firstName, session.lastName]
+      .filter(Boolean)
+      .join(" ") || session.username;
+
+  return Response.json(
+    {
+      authenticated: true,
+      user: {
+        username: session.username,
+        firstName: session.firstName,
+        lastName: session.lastName,
+        displayName,
+        role: session.role,
+        canSaveConfigurations: Boolean(session.userId),
+        id: session.userId,
+      },
     },
-  }, { headers: { "Cache-Control": "private, no-store" } });
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
