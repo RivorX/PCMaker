@@ -278,13 +278,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 )}
               </>
             ) : (
-              <div className="profile-chip">
+              <Link
+                href="/"
+                className="profile-chip profile-trigger"
+                aria-label="Przejdź do logowania"
+              >
                 <span className="avatar">TY</span>
+
                 <span className="profile-copy">
                   <strong>Tryb gościa</strong>
-                  <small>Zestawy po zalogowaniu</small>
+                  <small>Zaloguj się do swojego konta</small>
                 </span>
-              </div>
+
+                <span className="profile-chevron" aria-hidden="true">
+                  →
+                </span>
+              </Link>
             )}
           </div>
         </div>

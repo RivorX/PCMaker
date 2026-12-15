@@ -9,14 +9,18 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
-  if (pathname === "/" && session) {
-    const destination =
-      session.role === "ADMIN" ? "/admin" : "/home";
+if (pathname === "/" && session) {
+  const resetToken = request.nextUrl.searchParams.get("resetToken");
 
-    return NextResponse.redirect(
-      new URL(destination, request.url)
-    );
+  if (resetToken) {
+    return NextResponse.next();
   }
+
+  const destination =
+    session.role === "ADMIN" ? "/admin" : "/home";
+
+  return NextResponse.redirect(new URL(destination, request.url));
+}
 
   if (pathname.startsWith("/admin")) {
     if (!session || session.role !== "ADMIN") {
