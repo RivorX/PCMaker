@@ -91,13 +91,6 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!process.env.SESSION_SECRET) {
-    return Response.json(
-      { error: "Logowanie nie zostało skonfigurowane na serwerze." },
-      { status: 500, headers: privateHeaders }
-    );
-  }
-
   let body: unknown;
 
   try {

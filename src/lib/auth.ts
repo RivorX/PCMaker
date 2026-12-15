@@ -1,6 +1,6 @@
 
 import "server-only";
-import { SignJWT, jwtVerify } from "jose";
+import { redis } from "@/lib/rate-limit/redis";
 
 export const SESSION_COOKIE = "pcmaker_session";
 
@@ -9,81 +9,249 @@ export const REMEMBER_ME_SESSION_DURATION = 30 * 24 * 60 * 60;
 
 export type UserRole = "CLIENT" | "TECHNICIAN" | "ADMIN";
 
+type SessionData = {
+  username: string;
+  role: UserRole;
+  userId?: string;
+};
+
 const VALID_ROLES: UserRole[] = ["CLIENT", "TECHNICIAN", "ADMIN"];
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SESSION_PREFIX = "session:";
+const USER_SESSIONS_PREFIX = "user:sessions:";
+
+const USER_SESSIONS_INDEX_TTL =
+  REMEMBER_ME_SESSION_DURATION + 24 * 60 * 60;
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function normalizeUserId(value: string): string | null {
   const normalized = value.trim();
 
   if (/^[0-9a-f]{32}$/i.test(normalized)) {
     const lower = normalized.toLowerCase();
+
     return `${lower.slice(0, 8)}-${lower.slice(8, 12)}-${lower.slice(12, 16)}-${lower.slice(16, 20)}-${lower.slice(20)}`;
   }
 
   return UUID_PATTERN.test(normalized) ? normalized.toLowerCase() : null;
 }
 
-function getSecret(): Uint8Array {
-  const secret = process.env.SESSION_SECRET;
+async function hashSessionToken(token: string): Promise<string> {
+  const data = new TextEncoder().encode(token);
+  const digest = await crypto.subtle.digest("SHA-256", data);
 
-  if (!secret || secret.length < 32) {
-    throw new Error("SESSION_SECRET musi mieć co najmniej 32 znaki.");
-  }
-
-  return new TextEncoder().encode(secret);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 }
 
-export async function createSession(
-  username: string,
-  role: UserRole = "CLIENT",
-  userId?: string,
-  durationSeconds: number = SESSION_DURATION
-) {
-  const token = new SignJWT({ username, role })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime(`${durationSeconds}s`);
-
-  if (userId) {
-    const normalizedUserId = normalizeUserId(userId);
-
-    if (!normalizedUserId) {
-      throw new Error("Nieprawidłowy identyfikator użytkownika.");
-    }
-
-    token.setSubject(normalizedUserId);
-  }
-
-  return token.sign(getSecret());
+function getSessionKey(sessionHash: string): string {
+  return `${SESSION_PREFIX}${sessionHash}`;
 }
 
-export async function verifySession(token?: string) {
-  if (!token) return null;
+function getUserSessionsKey(userId: string): string {
+  return `${USER_SESSIONS_PREFIX}${userId}`;
+}
+
+function parseSessionData(value: unknown): SessionData | null {
+  if (typeof value !== "string") return null;
 
   try {
-    const { payload } = await jwtVerify(token, getSecret(), {
-      algorithms: ["HS256"],
-    });
+    const parsed: unknown = JSON.parse(value);
+
+    if (!parsed || typeof parsed !== "object") return null;
+
+    const data = parsed as Record<string, unknown>;
 
     if (
-      typeof payload.username !== "string" ||
-      typeof payload.role !== "string" ||
-      !VALID_ROLES.includes(payload.role as UserRole)
+      typeof data.username !== "string" ||
+      !data.username ||
+      typeof data.role !== "string" ||
+      !VALID_ROLES.includes(data.role as UserRole)
     ) {
       return null;
     }
 
-    const userId =
-      payload.sub === undefined ? undefined : normalizeUserId(payload.sub);
+    let userId: string | undefined;
 
-    if (payload.sub !== undefined && !userId) return null;
+    if (data.userId !== undefined) {
+      if (typeof data.userId !== "string") return null;
+
+      const normalizedUserId = normalizeUserId(data.userId);
+
+      if (!normalizedUserId) return null;
+
+      userId = normalizedUserId;
+    }
 
     return {
-      username: payload.username,
-      role: payload.role as UserRole,
+      username: data.username,
+      role: data.role as UserRole,
       userId,
     };
   } catch {
     return null;
   }
+}
+
+  export async function createSession(
+    username: string,
+    role: UserRole = "CLIENT",
+    userId?: string,
+    durationSeconds: number = SESSION_DURATION
+  ): Promise<string> {
+    if (!username.trim() || !VALID_ROLES.includes(role)) {
+      throw new Error("Nieprawidłowe dane sesji.");
+    }
+
+    if (
+      !Number.isInteger(durationSeconds) ||
+      durationSeconds <= 0 ||
+      durationSeconds > REMEMBER_ME_SESSION_DURATION
+    ) {
+      throw new Error("Nieprawidłowy czas trwania sesji.");
+    }
+
+  const sessionDuration =
+    role === "ADMIN" ? SESSION_DURATION : durationSeconds;
+
+  let normalizedUserId: string | undefined;
+
+  if (userId !== undefined) {
+    const parsedUserId = normalizeUserId(userId);
+
+  if (!parsedUserId) {
+    throw new Error("Nieprawidłowy identyfikator użytkownika.");
+  }
+
+  normalizedUserId = parsedUserId;
+  }
+
+  const randomBytesArray = crypto.getRandomValues(new Uint8Array(32));
+
+  const binary = Array.from(randomBytesArray)
+    .map((byte) => String.fromCharCode(byte))
+    .join("");
+
+  const token = btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+
+  const sessionHash = await hashSessionToken(token);
+
+  const sessionData: SessionData = {
+    username: username.trim(),
+    role,
+    userId: normalizedUserId,
+  };
+
+  const sessionKey = getSessionKey(sessionHash);
+
+  await redis.set(
+    sessionKey,
+    JSON.stringify(sessionData),
+    { ex: sessionDuration }
+  );
+
+  if (normalizedUserId) {
+    const userSessionsKey = getUserSessionsKey(normalizedUserId);
+
+    try {
+      const now = Math.floor(Date.now() / 1000);
+
+      await redis.zremrangebyscore(userSessionsKey, 0, now);
+
+      await redis.zadd(userSessionsKey, {
+        score: now + sessionDuration,
+        member: sessionHash,
+      });
+
+      await redis.expire(
+        userSessionsKey,
+        USER_SESSIONS_INDEX_TTL
+      );
+    } catch (error) {
+      await redis.del(sessionKey);
+      throw error;
+    }
+  }
+
+  return token;
+}
+
+export async function verifySession(token?: string) {
+  if (
+    !token ||
+    !/^[A-Za-z0-9_-]{43}$/.test(token)
+  ) {
+    return null;
+  }
+
+  try {
+    const sessionHash = await hashSessionToken(token);
+    const sessionData = await redis.get<string>(
+      getSessionKey(sessionHash)
+    );
+
+    return parseSessionData(sessionData);
+  } catch (error) {
+    console.error("Nie udało się zweryfikować sesji:", error);
+    return null;
+  }
+}
+
+export async function deleteSession(token?: string): Promise<void> {
+  if (
+    !token ||
+    !/^[A-Za-z0-9_-]{43}$/.test(token)
+  ) {
+    return;
+  }
+
+  const sessionHash = await hashSessionToken(token);
+  const sessionKey = getSessionKey(sessionHash);
+
+  const sessionData = parseSessionData(
+    await redis.get<string>(sessionKey)
+  );
+
+  await redis.del(sessionKey);
+
+  if (sessionData?.userId) {
+    await redis.zrem(
+      getUserSessionsKey(sessionData.userId),
+      sessionHash
+    );
+  }
+}
+
+export async function deleteAllUserSessions(
+  userId: string
+): Promise<void> {
+  const normalizedUserId = normalizeUserId(userId);
+
+  if (!normalizedUserId) {
+    throw new Error("Nieprawidłowy identyfikator użytkownika.");
+  }
+
+  const userSessionsKey = getUserSessionsKey(normalizedUserId);
+
+  const sessionHashes = await redis.zrange<string[]>(
+    userSessionsKey,
+    0,
+    -1
+  );
+
+  if (sessionHashes.length > 0) {
+    await Promise.all(
+      sessionHashes.map((sessionHash) =>
+        redis.del(getSessionKey(sessionHash))
+      )
+    );
+  }
+
+  await redis.del(userSessionsKey);
 }

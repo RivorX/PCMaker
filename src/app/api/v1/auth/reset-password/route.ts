@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import { adminDataConnect } from "@/lib/firebase-admin";
 import { rateLimiters, getClientIp } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
+import { deleteAllUserSessions } from "@/lib/auth";
 
 interface GetAuthTokenData {
   authTokens: {
@@ -25,7 +26,6 @@ interface GetAuthTokenVariables {
 
 export async function POST(request: Request) {
   try {
-    // Limit prób resetowania hasła z jednego adresu IP.
     let ipLimit;
 
     try {
@@ -124,12 +124,13 @@ export async function POST(request: Request) {
 
     const hashedPassword = await bcrypt.hash(password, 12);
 
+    await deleteAllUserSessions(authToken.user.id);
+
     await adminDataConnect.executeMutation("UpdateUserPassword", {
       id: authToken.user.id,
       password: hashedPassword,
     });
 
-    // Unieważniamy wszystkie niewykorzystane tokeny resetowania hasła.
     await adminDataConnect.executeMutation("InvalidateUserAuthTokens", {
       userId: authToken.user.id,
       type: "PASSWORD_RESET",

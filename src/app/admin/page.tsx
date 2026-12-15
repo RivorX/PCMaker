@@ -9,7 +9,7 @@ export default async function AdminPage() {
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   const session = await verifySession(token);
 
-  if (!session) {
+  if (!session || session.role !== "ADMIN") {
     redirect("/");
   }
 
@@ -113,7 +113,7 @@ export default async function AdminPage() {
           <span>zgłoszenia zapisywane w bazie danych</span>
         </div>
         <span className="status-strip-note">
-          Uwierzytelnianie: <strong>JWT</strong>
+          Uwierzytelnianie: <strong>Redis Session</strong>
         </span>
       </section>
 
