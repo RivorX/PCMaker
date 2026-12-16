@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import PcPreview, { type PcPreviewPart } from "@/components/PcPreview";
+import { comparableCatalogId } from "@/lib/configurator-catalog-fields";
 import PartCategoryIcon from "@/components/PartCategoryIcon";
 import { fetchCatalog, type ConfiguratorCatalogComponent } from "@/lib/catalog-client";
 import {
@@ -71,18 +72,25 @@ const asDraftComponent = (part: ConfiguratorCatalogComponent): ManualComponent =
 const isOwnEditableCategory = (category: ComponentCategory): category is OwnEditableCategory =>
   category === "cpu" || category === "motherboard" || category === "memory";
 
-const comparableCatalogId = (id: string): string => {
-  if (/^[0-9a-f]{32}$/i.test(id)) return id.toLowerCase();
-  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return id.replace(/-/g, "").toLowerCase();
-  return id;
+type CatalogIndex = Map<string, ConfiguratorCatalogComponent>;
+
+const currentProduct = (index: CatalogIndex, part: ManualComponent) => {
+  if (part.source === "own") return undefined;
+  const item = index.get(comparableCatalogId(part.id));
+  return item?.category === part.category ? item : undefined;
 };
 
-const findCatalogComponent = (items: ConfiguratorCatalogComponent[], id: string): ConfiguratorCatalogComponent | undefined => {
-  const targetId = comparableCatalogId(id);
-  return items.find((item) => comparableCatalogId(item.id) === targetId);
-};
+const refreshDraft = (draft: ConfigurationDraft, index: CatalogIndex): ConfigurationDraft => ({
+  ...draft,
+  components: draft.components.map((part) => {
+    const item = currentProduct(index, part);
+    return item ? { ...asDraftComponent(item), note: part.note } : part;
+  }),
+});
 
-const money = (value: number) => new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN", maximumFractionDigits: 0 }).format(value);
+const priceFormatter = new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" });
+const money = (value: number) => priceFormatter.format(value);
+const resultsPerPage = 30;
 
 type CatalogProductProps = {
   part: ConfiguratorCatalogComponent;
@@ -93,6 +101,7 @@ type CatalogProductProps = {
 };
 
 const CatalogProduct = memo(function CatalogProduct({ part, selected, hasSelection, disabledReason, onChoose }: CatalogProductProps) {
+  const action = disabledReason ? "Niezgodny" : selected ? "Wybrano" : hasSelection ? "Zamień" : "Wybierz";
   const description = part.description || [part.socket && "Socket " + part.socket, part.memoryType].filter(Boolean).join(" · ") || "Szczegóły produktu nie są dostępne";
   return (
     <article className={`${styles.product} ${selected ? styles.productSelected : ""}`}>
@@ -104,7 +113,7 @@ const CatalogProduct = memo(function CatalogProduct({ part, selected, hasSelecti
       </div>
       <div className={styles.productBuy}>
         {typeof part.price === "number" && Number.isFinite(part.price) ? <strong>{money(part.price)}</strong> : <strong className={styles.unknownPrice}>Brak ceny</strong>}
-        <button type="button" disabled={Boolean(disabledReason)} title={disabledReason} aria-label={disabledReason ? `${part.name}: ${disabledReason}` : undefined} onClick={() => onChoose(part)}>{disabledReason ? "Niezgodny" : selected ? "Wybrano ✓" : hasSelection ? "Zamień" : "Wybierz"}</button>
+        <button type="button" disabled={Boolean(disabledReason) || selected} title={disabledReason} aria-label={[action, part.name, disabledReason].filter(Boolean).join(" · ")} onClick={() => onChoose(part)}>{action}{selected && " ✓"}</button>
         {disabledReason && <span className={styles.compatibilityReason} role="note">{disabledReason}</span>}
       </div>
     </article>
@@ -154,15 +163,23 @@ export default function Configurator() {
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<ConfigurationSnapshot>(() => configurationSnapshot(emptyConfigurationDraft()));
   const [libraryAccess, setLibraryAccess] = useState<LibraryAccess>("loading");
-  const [libraryNotice, setLibraryNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ message: string; success: boolean } | null>(null);
+  const libraryNotice = notice?.message;
+  const setLibraryNotice = useCallback((message: string | null, success = false) => {
+    setNotice(message ? { message, success } : null);
+  }, []);
   const [restoredHandoff, setRestoredHandoff] = useState(false);
+  const guestDraftRaw = useRef<string | null>(null);
   const [hasLocalGuestDraft, setHasLocalGuestDraft] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pendingTransition, setPendingTransition] = useState<{ type: "new" } | { type: "load"; id: string } | null>(null);
   const [savedConfigurationDialog, setSavedConfigurationDialog] = useState<SavedConfigurationDialogState>(null);
   const [savedDialogError, setSavedDialogError] = useState<string | null>(null);
-  const [catalog, setCatalog] = useState<ConfiguratorCatalogComponent[]>([]);
+  const [{ items: catalog, index: catalogIndex }, setCatalog] = useState<{ items: ConfiguratorCatalogComponent[]; index: CatalogIndex }>(() => ({ items: [], index: new Map() }));
+  const catalogIndexRef = useRef<CatalogIndex>(new Map());
+  const catalogRequest = useRef<AbortController | null>(null);
+  const [resultLimit, setResultLimit] = useState(resultsPerPage);
   const [loading, setLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<ComponentCategory>("cpu");
@@ -180,13 +197,23 @@ export default function Configurator() {
   const [search, setSearch] = useState("");
   const [ownEditor, setOwnEditor] = useState<OwnEditorState | null>(null);
   const [lastAddedCategory, setLastAddedCategory] = useState<ComponentCategory | null>(null);
+  const previewRef = useRef<HTMLDetailsElement>(null);
   const [previewExpanded, setPreviewExpanded] = useState(true);
   const [loadedThumbnailCategories, setLoadedThumbnailCategories] = useState<ReadonlySet<ConfigurableCategory>>(() => new Set());
   const [failedThumbnailCategories, setFailedThumbnailCategories] = useState<ReadonlySet<ConfigurableCategory>>(() => new Set());
   const savedLibraryRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 760px)");
+    const syncPreview = () => setPreviewExpanded(!mobile.matches);
+    syncPreview();
+    mobile.addEventListener("change", syncPreview);
+    return () => mobile.removeEventListener("change", syncPreview);
+  }, []);
+
+  useEffect(() => {
     if (!ownEditor) return;
+    if (window.matchMedia("(max-width: 760px)").matches) setPreviewExpanded(false);
     document.getElementById("parts-catalog")?.scrollIntoView({ behavior: "smooth", block: "center" });
     const frame = window.requestAnimationFrame(() => ownFormRef.current?.querySelector<HTMLInputElement>("input")?.focus());
     return () => window.cancelAnimationFrame(frame);
@@ -238,23 +265,22 @@ export default function Configurator() {
   }, [savedConfigurationDialog]);
 
   const loadCatalog = useCallback(async () => {
+    catalogRequest.current?.abort();
+    const controller = new AbortController();
+    catalogRequest.current = controller;
     setLoading(true);
     setCatalogError(null);
     try {
-      const items = await fetchCatalog();
-      setCatalog(items);
-      setDraft((current) => ({
-        ...current,
-        components: current.components.map((saved) => {
-          if (saved.source === "own") return saved;
-          const fresh = findCatalogComponent(items, saved.id);
-          return fresh ? { ...saved, ...asDraftComponent(fresh), source: saved.source ?? "catalog" } : saved;
-        }),
-      }));
+      const items = await fetchCatalog(controller.signal);
+      if (controller.signal.aborted) return;
+      const index = new Map(items.map((item) => [comparableCatalogId(item.id), item]));
+      catalogIndexRef.current = index;
+      setCatalog({ items, index });
+      setDraft((current) => refreshDraft(current, index));
     } catch {
-      setCatalogError("Nie udało się teraz pobrać części. Spróbuj ponownie za chwilę.");
+      if (!controller.signal.aborted) setCatalogError("Nie udało się teraz pobrać części. Spróbuj ponownie za chwilę.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
@@ -264,22 +290,25 @@ export default function Configurator() {
     const restoreGuestSlot = (consume: boolean): boolean => {
       const storage = browserStorage();
       const guestSlot = storage ? readGuestConfigurationDraft(storage) : null;
+      guestDraftRaw.current = guestSlot?.raw ?? null;
       if (!storage || !guestSlot) {
         setHasLocalGuestDraft(false);
         return false;
       }
       setHasLocalGuestDraft(true);
       if (!canRestoreStoredDraft(draftRef.current, guestSlot.draft)) return false;
-      setDraft(guestSlot.draft);
+      const restored = refreshDraft(guestSlot.draft, catalogIndexRef.current);
+      setDraft(restored);
       setActiveSavedId(null);
-      setBaseline(configurationSnapshot(emptyConfigurationDraft()));
+      setBaseline(configurationSnapshot(consume ? emptyConfigurationDraft() : restored));
       if (consume) {
         const cleared = clearGuestConfigurationDraft(storage, guestSlot.raw);
+        if (cleared) guestDraftRaw.current = null;
         setHasLocalGuestDraft(!cleared && readGuestConfigurationDraft(storage) !== null);
         setRestoredHandoff(true);
       } else {
         setRestoredHandoff(false);
-        setLibraryNotice(restoredGuestDraftNotice);
+        setLibraryNotice(restoredGuestDraftNotice, true);
       }
       return true;
     };
@@ -363,7 +392,7 @@ export default function Configurator() {
         } else {
           const handoff = readConfigurationHandoff(storage);
           if (handoff && canRestoreStoredDraft(draftRef.current, handoff.draft)) {
-            setDraft(handoff.draft);
+            setDraft(refreshDraft(handoff.draft, catalogIndexRef.current));
             setActiveSavedId(null);
             setBaseline(configurationSnapshot(emptyConfigurationDraft()));
             setRestoredHandoff(true);
@@ -381,11 +410,15 @@ export default function Configurator() {
       setLibraryAccess("error");
       setLibraryNotice("Nie udało się pobrać zestawów z Firebase. Bieżący konfigurator pozostaje otwarty.");
     }
-  }, []);
+  }, [setLibraryNotice]);
 
   useEffect(() => {
     void loadSavedConfigurations();
     void loadCatalog();
+    return () => {
+      catalogRequest.current?.abort();
+      libraryRequestIdRef.current++;
+    };
   }, [loadCatalog, loadSavedConfigurations]);
   const selected = useMemo(() => new Map(draft.components.map((part) => [part.category, part])), [draft.components]);
   const currentContent = useMemo(() => configurationSnapshot(draft), [draft]);
@@ -403,7 +436,7 @@ export default function Configurator() {
     : libraryAccess === "loading"
       ? "Ładowanie zapisów…"
       : libraryAccess === "guest"
-        ? hasLocalGuestDraft ? "Szkic zapisany lokalnie" : "Zaloguj się, aby zapisywać"
+        ? hasLocalGuestDraft && baseline.components.length > 0 ? "Szkic zapisany lokalnie" : "Tryb gościa"
         : libraryAccess === "account-required"
           ? "Wymagane konto użytkownika"
           : libraryAccess === "error"
@@ -417,8 +450,13 @@ export default function Configurator() {
   const activeVisualCategory: ConfigurableCategory = activeCategory === "other" ? "cpu" : activeCategory;
   const selectedForCompatibility = useMemo(() => [...selected.values()], [selected]);
   const listedParts = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase("pl-PL");
-    return catalog.filter((part) => part.category === activeCategory && (!query || `${part.name} ${part.manufacturer} ${part.description}`.toLocaleLowerCase("pl-PL").includes(query)));
+    const terms = search.trim().toLocaleLowerCase("pl-PL").split(/\s+/).filter(Boolean);
+    return catalog.filter((part) => {
+      if (part.category !== activeCategory) return false;
+      if (!terms.length) return true;
+      const text = [part.name, part.manufacturer, part.description, part.socket, part.memoryType].join(" ").toLocaleLowerCase("pl-PL");
+      return terms.every((term) => text.includes(term));
+    });
   }, [catalog, activeCategory, search]);
   const nextCategory = categories.find((category) => !selected.has(category));
   const canSuggestNextCategory = Boolean(lastAddedCategory && activeCategory === lastAddedCategory && selected.has(lastAddedCategory) && nextCategory);
@@ -438,14 +476,20 @@ export default function Configurator() {
   }), [selected]);
   const checks = useMemo(() => getCompatibilityChecks(selectedParts), [selectedParts]);
   const ownCount = [...selected.values()].filter((part) => part.source === "own" && categories.includes(part.category)).length;
-  const priced = [...selected.values()].filter((part) => part.source !== "own" && categories.includes(part.category) && !loading && !catalogError && catalog.some((item) => item.id === part.id) && typeof part.price === "number" && Number.isFinite(part.price));
-  const total = priced.reduce((sum, part) => sum + (part.price ?? 0), 0);
+  const priceOf = (part: ManualComponent) => {
+    const price = currentProduct(catalogIndex, part)?.price;
+    return !loading && !catalogError && typeof price === "number" && Number.isFinite(price) && price >= 0 ? price : null;
+  };
+  const prices = selectedForCompatibility.filter((part) => categories.includes(part.category)).map(priceOf)
+    .filter((price) => price !== null);
+  const total = prices.reduce((sum, price) => sum + price, 0);
   const representedCategories = categories.filter((category) => selected.has(category)).length;
-  const missingPrices = representedCategories - priced.length - ownCount;
+  const missingPrices = representedCategories - prices.length - ownCount;
 
   const updateParts = (components: ManualComponent[]) => {
     setDraft((current) => ({ ...current, components, updatedAt: new Date().toISOString() }));
     setLibraryNotice(null);
+    previewRef.current?.scrollTo({ top: 0 });
   };
 
   const choosePart = useCallback((part: ConfiguratorCatalogComponent) => {
@@ -461,8 +505,10 @@ export default function Configurator() {
       updatedAt: new Date().toISOString(),
     }));
     setLibraryNotice(null);
+    setOwnEditor(null);
     setLastAddedCategory(part.category);
-  }, []);
+    previewRef.current?.scrollTo({ top: 0 });
+  }, [setLibraryNotice]);
 
   const openOwnEditor = (category: OwnEditableCategory) => {
     setActiveCategory(category);
@@ -541,15 +587,37 @@ export default function Configurator() {
     return false;
   };
 
-  const requestSignIn = () => {
-    if (!validateDraftBeforeSave()) return;
-    const next = prepareDraftForSave(draft);
-    const localStorage = browserStorage();
-    if (!localStorage || !writeGuestConfigurationDraft(localStorage, next)) {
-      setLibraryNotice("Nie udało się zachować lokalnego szkicu. Zestaw nadal jest otwarty; sprawdź ustawienia pamięci przeglądarki.");
+  const storeGuestDraft = (next: ConfigurationDraft): boolean => {
+    const storage = browserStorage();
+    if (storage) {
+      const current = readGuestConfigurationDraft(storage);
+      if (current && current.raw !== guestDraftRaw.current &&
+          !window.confirm("Szkic w tej przeglądarce zmienił się w innej karcie. Nadpisać go bieżącym zestawem?")) return false;
+      if (writeGuestConfigurationDraft(storage, next)) {
+        guestDraftRaw.current = readGuestConfigurationDraft(storage)?.raw ?? null;
+        setHasLocalGuestDraft(true);
+        return true;
+      }
+    }
+    setLibraryNotice("Nie udało się zapisać szkicu. Sprawdź ustawienia pamięci przeglądarki.");
+    return false;
+  };
+
+  const removeGuestDraft = () => {
+    const storage = browserStorage();
+    if (!window.confirm("Usunąć lokalny szkic z tej przeglądarki? Bieżący zestaw pozostanie otwarty.")) return;
+    if (!storage || !guestDraftRaw.current || !clearGuestConfigurationDraft(storage, guestDraftRaw.current)) {
+      setLibraryNotice("Nie usunięto szkicu. Sprawdź, czy nie zmienił się w innej karcie.");
       return;
     }
-    setHasLocalGuestDraft(true);
+    guestDraftRaw.current = null;
+    setHasLocalGuestDraft(false);
+    setBaseline(configurationSnapshot(emptyConfigurationDraft()));
+    setLibraryNotice("Usunięto lokalny szkic z przeglądarki.", true);
+  };
+
+  const requestSignIn = () => {
+    if (!validateDraftBeforeSave() || !storeGuestDraft(prepareDraftForSave(draft))) return;
     window.location.assign("/?returnTo=%2Fkonfigurator");
   };
 
@@ -558,14 +626,10 @@ export default function Configurator() {
     if (!validateDraftBeforeSave()) return;
     if (libraryAccess === "guest") {
       const localDraft = prepareDraftForSave(draft);
-      const storage = browserStorage();
-      if (!storage || !writeGuestConfigurationDraft(storage, localDraft)) {
-        setLibraryNotice("Nie udało się zapisać lokalnego szkicu. Zestaw nadal jest otwarty; sprawdź ustawienia pamięci przeglądarki.");
-        return;
-      }
+      if (!storeGuestDraft(localDraft)) return;
       setDraft((current) => configurationContentKey(configurationSnapshot(current)) === configurationContentKey(configurationSnapshot(draft)) ? localDraft : current);
-      setHasLocalGuestDraft(true);
-      setLibraryNotice(localDraftSavedNotice);
+      setBaseline(configurationSnapshot(localDraft));
+      setLibraryNotice(localDraftSavedNotice, true);
       return;
     }
     if (libraryAccess === "account-required") {
@@ -664,7 +728,7 @@ export default function Configurator() {
       setBaseline(configurationSnapshot(savedDraft));
       setLibraryAccess("ready");
       setRestoredHandoff(false);
-      setLibraryNotice(mode === "copy" ? "Zapisano kopię zestawu na koncie." : "Nadpisano zestaw na koncie.");
+      setLibraryNotice(isUpdate ? "Zaktualizowano zestaw na koncie." : mode === "copy" ? "Zapisano kopię zestawu na koncie." : "Zapisano nowy zestaw na koncie.", true);
       if (!isUpdate) createRequestRef.current = null;
     } catch {
       if (requestGeneration === libraryRequestIdRef.current) {
@@ -676,11 +740,14 @@ export default function Configurator() {
     }
   };
 
-  const refreshPartsFromCatalog = (components: ManualComponent[]) => components.map((saved) => {
-    if (saved.source === "own") return saved;
-    const fresh = findCatalogComponent(catalog, saved.id);
-    return fresh ? { ...saved, ...asDraftComponent(fresh), source: saved.source ?? "catalog" as const } : saved;
-  });
+  const resetSelection = () => {
+    setOwnEditor(null);
+    setLastAddedCategory(null);
+    setActiveCategory("cpu");
+    setSearch("");
+    setResultLimit(resultsPerPage);
+    setHasInspectedCategory(false);
+  };
 
   const loadSavedConfiguration = (id: string) => {
     const saved = savedConfigurations.find((item) => item.id === id);
@@ -692,15 +759,18 @@ export default function Configurator() {
       components: saved.components,
       updatedAt: saved.updatedAt,
     };
-    setDraft({ ...savedDraft, components: refreshPartsFromCatalog(saved.components) });
+    resetSelection();
+    const restored = refreshDraft(savedDraft, catalogIndexRef.current);
+    setDraft(restored);
     setActiveSavedId(saved.id);
-    setBaseline(configurationSnapshot(savedDraft));
+    setBaseline(configurationSnapshot(restored));
     setPendingTransition(null);
     setRestoredHandoff(false);
     setLibraryNotice(null);
   };
 
   const startNewConfiguration = () => {
+    resetSelection();
     const next = emptyConfigurationDraft();
     setDraft(next);
     setActiveSavedId(null);
@@ -783,7 +853,7 @@ export default function Configurator() {
         setActiveSavedId(null);
         setBaseline(configurationSnapshot(emptyConfigurationDraft()));
       }
-      setLibraryNotice("Usunięto zestaw z konta.");
+      setLibraryNotice("Usunięto zestaw z konta.", true);
       return true;
     } catch {
       if (requestGeneration === libraryRequestIdRef.current) {
@@ -810,12 +880,25 @@ export default function Configurator() {
   };
 
   const activateCategory = useCallback((category: ComponentCategory) => {
+    setOwnEditor(null);
+    setResultLimit(resultsPerPage);
     setActiveCategory(category);
     setHasInspectedCategory(true);
     setSearch("");
   }, []);
 
-  const focusCatalog = () => document.getElementById("parts-catalog")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const openLibrary = () => {
+    const library = savedLibraryRef.current;
+    if (!library) return;
+    library.open = true;
+    library.querySelector("input")?.focus({ preventScroll: true });
+    library.scrollIntoView({ block: "start" });
+  };
+
+  const focusCatalog = () => {
+    if (window.matchMedia("(max-width: 760px)").matches) setPreviewExpanded(false);
+    document.getElementById("parts-catalog")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <div className={styles.page}>
@@ -823,38 +906,7 @@ export default function Configurator() {
         <div><p className={styles.eyebrow}>PCMAKER <span>/</span> BUDOWANIE ZESTAWU</p><h1>Konfigurator komputera</h1><p className={styles.lede}>Wybierz części z katalogu i kliknij element komputera, żeby zobaczyć jego status.</p></div>
         <div className={styles.saveBox}><span><i className={styles.liveDot} />{saveStatusText}</span></div>
       </header>
-      <details className={styles.previewDisclosure} open={previewExpanded} onToggle={(event) => setPreviewExpanded(event.currentTarget.open)}>
-        <summary className={styles.previewToggle}>Zobacz podgląd 3D <span aria-hidden="true">{previewExpanded ? "−" : "+"}</span></summary>
-        <section className={styles.studio} aria-label="Interaktywny podgląd komputera">
-          <div className={styles.previewPane}><PcPreview selectedParts={previewParts} activeCategory={activeCategory} onSelectCategory={activateCategory} /></div>
-          <aside className={styles.stageInspector} aria-live="polite">
-            <div className={styles.inspectorHeader}><p className={styles.eyebrow}>AKTYWNY ELEMENT</p><span className={`${styles.inspectorBadge} ${activePart ? styles.inspectorBadgeChosen : ""}`}>{activePart ? "W ZESTAWIE" : "DO WYBORU"}</span></div>
-            <h2 className={styles.inspectorTitle}>{componentCategoryLabels[activeCategory]}</h2>
-            {activePart ? <><div className={`${styles.inspectorProduct} ${activePart.source === "own" ? styles.ownPartCard : ""}`}><span className={styles.productIcon}>{categoryIcons[activeCategory]}</span><div><small>{activePart.source === "own" ? "MAM WŁASNĄ CZĘŚĆ" : "WYBRANO"}</small><strong>{activePart.source === "own" ? `Własna część · ${componentCategoryLabels[activeCategory]}` : activePart.name}</strong>{activePart.source === "own" ? <span>Poza katalogiem i sumą ceny. Sprawdź parametry przed zakupem.</span> : activePart.manufacturer && <span>{activePart.manufacturer}</span>}</div></div><div className={styles.inspectorActions}><button type="button" className={styles.inspectorPrimary} onClick={focusCatalog}>Zobacz opcje z katalogu <span>↓</span></button><button type="button" className={styles.removePart} onClick={() => updateParts(draft.components.filter((part) => part.category !== activeCategory))}>Usuń wybraną część ×</button></div></> : <><div className={styles.inspectorEmpty}><span className={styles.focusPlus}>＋</span><div><strong>Jeszcze nie wybrano</strong><span>Kliknij model albo wybierz część z katalogu.</span></div></div><button type="button" className={styles.inspectorPrimary} onClick={() => chooseOwnPart(activeCategory)}>Mam własną część</button><button type="button" className={styles.inspectorPrimary} onClick={focusCatalog}>Dobierz {componentCategoryLabels[activeCategory].toLocaleLowerCase("pl-PL")} z katalogu <span>↓</span></button></>}
-            {activeCategory !== "other" && (activePart || hasInspectedCategory) && (
-              <div className={styles.categoryInfo} data-active-category={activeCategory}>
-                <div className={styles.categoryInfoArt}>
-                  {loadedThumbnailCategories.has(activeVisualCategory) && !failedThumbnailCategories.has(activeVisualCategory) && (
-                    <img
-                      key={activeVisualCategory}
-                      className={styles.categoryThumbnail}
-                      src={`/models/pc/thumbnails/${activeVisualCategory}.webp`}
-                      alt={`Poglądowy model kategorii: ${componentCategoryLabels[activeVisualCategory]}`}
-                      decoding="sync"
-                    />
-                  )}
-                  <span className={styles.categoryInfoHint}>MODEL POGLĄDOWY</span>
-                </div>
-                <div className={styles.categoryInfoCopy}>
-                  <span>FUNKCJA CZĘŚCI</span>
-                  <p>{categoryDescriptions[activeVisualCategory]}</p>
-                </div>
-              </div>
-            )}
-            <div className={styles.modelLegend}><span><i className={styles.legendBright} /> Wybrano</span><span><i className={styles.legendDim} /> Do wyboru</span></div>
-          </aside>
-        </section>
-      </details>
+
       <details className={styles.savedLibrary} ref={savedLibraryRef}>
         <summary className={styles.libraryToggle} id="saved-configurations-title">
           <span className={styles.libraryIcon} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5v-15Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="M5 6h11M8.5 9.5h7M8.5 12.5h7M5 20.5A2.5 2.5 0 0 1 7.5 18H19" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg></span>
@@ -874,6 +926,7 @@ export default function Configurator() {
           <div className={styles.libraryButtons}>
             <button type="button" className={styles.libraryPrimary} disabled={saving || libraryAccess === "loading" || (libraryAccess === "ready" && savedConfigurations.length >= MAX_SAVED_CONFIGURATIONS && !activeSavedId)} onClick={() => { void saveDraft(); }}>{saving ? "Zapisywanie…" : primarySaveLabel}</button>
             {libraryAccess === "ready" && activeSavedConfiguration && <button type="button" disabled={saving || savedConfigurations.length >= MAX_SAVED_CONFIGURATIONS} onClick={() => { void saveDraft("copy"); }}>Zapisz jako kopię</button>}
+            {libraryAccess === "guest" && hasLocalGuestDraft && <button type="button" onClick={removeGuestDraft}>Usuń lokalny szkic</button>}
             <button type="button" onClick={requestNewConfiguration}>Nowy zestaw</button>
           </div>
           <label className={styles.configurationDescription}>
@@ -884,12 +937,17 @@ export default function Configurator() {
             </span>
           </label>
         </div>
-        {libraryNotice && libraryNotice !== localDraftSavedNotice && libraryNotice !== restoredGuestDraftNotice && <p className={styles.libraryMessage + " " + (libraryNotice.startsWith("Nie") || libraryNotice.startsWith("Wybrany") || libraryNotice.startsWith("Ten zestaw") || libraryNotice.startsWith("Ta sesja") || libraryNotice.startsWith("Sesja wygasła") || libraryNotice.startsWith("Osiągnięto limit") ? styles.libraryError : styles.librarySuccess)} role="status">{libraryNotice}</p>}
+        {notice && libraryNotice !== localDraftSavedNotice && libraryNotice !== restoredGuestDraftNotice && (
+          <p className={styles.libraryMessage + " " + (notice.success ? styles.librarySuccess : styles.libraryError)} role={notice.success ? "status" : "alert"}>
+            {notice.message}
+          </p>
+        )}
         {libraryAccess === "ready" && savedConfigurations.length >= MAX_SAVED_CONFIGURATIONS && <p className={styles.libraryWarning} role="status">{savedConfigurations.length === MAX_SAVED_CONFIGURATIONS ? `Masz już ${MAX_SAVED_CONFIGURATIONS} z ${MAX_SAVED_CONFIGURATIONS} zapisów. Możesz tworzyć robocze szkice, edytować lub usuwać zapisane zestawy; aby zapisać kolejny na koncie, usuń jeden.` : `Biblioteka zawiera ${savedConfigurations.length} zapisów, czyli więcej niż obecny limit ${MAX_SAVED_CONFIGURATIONS}. Możesz tworzyć szkice oraz edytować i usuwać istniejące zestawy.`}</p>}
         {hasLocalGuestDraft && libraryAccess === "error" && <p className={styles.libraryWarning} role="status">Lokalny szkic pozostał w tej przeglądarce i jest otwarty. Po przywróceniu połączenia możesz zalogować się, aby zapisać go na koncie.</p>}
         {libraryAccess === "guest" && <div className={styles.accountPrompt}>
           <div>
             {libraryNotice === localDraftSavedNotice && <span className={styles.localDraftNotice} role="status"><strong>{localDraftSavedNotice}</strong><span>Szkic jest zapisany w tej przeglądarce.</span></span>}
+            <span>Szkic lokalny jest widoczny dla innych osób korzystających z tego profilu przeglądarki.</span>
             <strong>Zaloguj się, aby otworzyć zestaw na koncie</strong><span>{hasLocalGuestDraft ? "Lokalny szkic otworzy się po zalogowaniu. Zapis na koncie potwierdzisz osobno." : "Zapisz lokalny szkic jednym kliknięciem; po zalogowaniu otworzy się w konfiguratorze, a zapis na koncie potwierdzisz osobno."}</span>
           </div>
           <button type="button" onClick={requestSignIn}>Zaloguj się lub utwórz konto</button>
@@ -917,6 +975,41 @@ export default function Configurator() {
       </details>
 
       <section className={styles.builder}>
+        <div className={styles.previewColumn}>
+          <details ref={previewRef} className={styles.previewDisclosure} open={previewExpanded} onToggle={(event) => setPreviewExpanded(event.currentTarget.open)}>
+            <summary className={styles.previewToggle}><span className={styles.previewToggleText}>Podgląd 3D · {representedCategories}/8 · {activePart?.name ?? componentCategoryLabels[activeCategory]}</span></summary>
+            <section className={styles.studio} aria-label="Interaktywny podgląd komputera">
+              <div className={styles.previewPane}><PcPreview selectedParts={previewParts} activeCategory={activeCategory} onSelectCategory={activateCategory} /></div>
+              <details className={styles.partDetails}>
+                <summary className={styles.partToggle}>Szczegóły części · {componentCategoryLabels[activeCategory]}</summary>
+                <aside className={styles.stageInspector} aria-live="polite">
+                {activePart ? <><div className={`${styles.inspectorProduct} ${activePart.source === "own" ? styles.ownPartCard : ""}`}><span className={styles.productIcon}>{categoryIcons[activeCategory]}</span><div><small>{activePart.source === "own" ? "MAM WŁASNĄ CZĘŚĆ" : "WYBRANO"}</small><strong>{activePart.source === "own" ? `Własna część · ${componentCategoryLabels[activeCategory]}` : activePart.name}</strong>{activePart.source === "own" ? <span>Poza katalogiem i sumą ceny. Sprawdź parametry przed zakupem.</span> : activePart.manufacturer && <span>{activePart.manufacturer}</span>}</div></div><div className={styles.inspectorActions}><button type="button" className={styles.inspectorPrimary} onClick={focusCatalog}>Zobacz opcje z katalogu <span>↓</span></button><button type="button" className={styles.removePart} onClick={() => updateParts(draft.components.filter((part) => part.category !== activeCategory))}>Usuń wybraną część ×</button></div></> : <><div className={styles.inspectorEmpty}><span className={styles.focusPlus}>＋</span><div><strong>Jeszcze nie wybrano</strong><span>Kliknij model albo wybierz część z katalogu.</span></div></div><button type="button" className={styles.inspectorPrimary} onClick={() => chooseOwnPart(activeCategory)}>Mam własną część</button><button type="button" className={styles.inspectorPrimary} onClick={focusCatalog}>Dobierz {componentCategoryLabels[activeCategory].toLocaleLowerCase("pl-PL")} z katalogu <span>↓</span></button></>}
+                {activeCategory !== "other" && (activePart || hasInspectedCategory) && (
+                  <div className={styles.categoryInfo} data-active-category={activeCategory}>
+                    <div className={styles.categoryInfoArt}>
+                      {loadedThumbnailCategories.has(activeVisualCategory) && !failedThumbnailCategories.has(activeVisualCategory) && (
+                        <img
+                          key={activeVisualCategory}
+                          className={styles.categoryThumbnail}
+                          src={`/models/pc/thumbnails/${activeVisualCategory}.webp`}
+                          alt={`Poglądowy model kategorii: ${componentCategoryLabels[activeVisualCategory]}`}
+                          decoding="sync"
+                        />
+                      )}
+                      <span className={styles.categoryInfoHint}>MODEL POGLĄDOWY</span>
+                    </div>
+                    <div className={styles.categoryInfoCopy}>
+                      <span>FUNKCJA CZĘŚCI</span>
+                      <p>{categoryDescriptions[activeVisualCategory]}</p>
+                    </div>
+                  </div>
+                )}
+                <div className={styles.modelLegend}><span><i className={styles.legendBright} /> Wybrano</span><span><i className={styles.legendDim} /> Do wyboru</span></div>
+                </aside>
+              </details>
+            </section>
+          </details>
+        </div>
         <div className={styles.builderMain}>
           <div className={styles.sectionHead}><div><p className={styles.eyebrow}>01 / PODZESPOŁY</p><h2>Wybierz część</h2></div><span className={styles.progress}>{representedCategories} <i>/ 8</i></span></div>
           <div className={styles.categoryGrid} role="group" aria-label="Kategorie podzespołów">
@@ -929,14 +1022,14 @@ export default function Configurator() {
           </div>
 
           <div className={styles.catalogPanel} id="parts-catalog">
-            <div className={styles.catalogHead}><div><p className={styles.eyebrow}>KATALOG CZĘŚCI</p><h3>{componentCategoryLabels[activeCategory]}</h3></div><label className={styles.search}><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Szukaj modelu" aria-label="Szukaj części" /></label></div>
+            <div className={styles.catalogHead}><div><p className={styles.eyebrow}>KATALOG CZĘŚCI</p><h3>{componentCategoryLabels[activeCategory]}</h3></div><label className={styles.search}><span>⌕</span><input type="search" maxLength={120} value={search} onChange={(event) => { setSearch(event.target.value); setResultLimit(resultsPerPage); }} placeholder="Szukaj modelu" aria-label="Szukaj części" /></label></div>
             <div className={`${styles.ownCatalogRow} ${activePart?.source === "own" ? styles.ownCatalogRowSelected : ""}`}>
               <span className={styles.ownCatalogIcon}><PartCategoryIcon category={activeVisualCategory} /></span>
               {ownEditor?.category === activeCategory ? <form ref={ownFormRef} className={styles.ownCatalogForm} aria-label={`Parametry własnej części: ${componentCategoryLabels[activeCategory]}`} onSubmit={submitOwnPart}>
                 <span className={styles.ownCatalogCopy}><strong>Własna część — uzupełnij parametry</strong><small>Podaj parametry potrzebne do sprawdzenia zgodności.</small></span>
                 <div className={styles.ownCatalogFields}>
-                  {(activeCategory === "cpu" || activeCategory === "motherboard") && <label className={styles.ownCatalogField}><span>Socket</span><input value={ownEditor.socket} onChange={(event) => setOwnEditor((current) => current ? { ...current, socket: event.target.value, error: null } : current)} placeholder="np. AM5 lub LGA 1700" aria-describedby={ownEditor.error ? "own-part-error" : undefined} /> </label>}
-                  {(activeCategory === "motherboard" || activeCategory === "memory") && <label className={styles.ownCatalogField}><span>Typ pamięci</span><input value={ownEditor.memoryType} onChange={(event) => setOwnEditor((current) => current ? { ...current, memoryType: event.target.value, error: null } : current)} placeholder="np. DDR5" aria-describedby={ownEditor.error ? "own-part-error" : undefined} /></label>}
+                  {(activeCategory === "cpu" || activeCategory === "motherboard") && <label className={styles.ownCatalogField}><span>Socket</span><input maxLength={32} value={ownEditor.socket} onChange={(event) => setOwnEditor((current) => current ? { ...current, socket: event.target.value, error: null } : current)} placeholder="np. AM5 lub LGA 1700" aria-describedby={ownEditor.error ? "own-part-error" : undefined} /> </label>}
+                  {(activeCategory === "motherboard" || activeCategory === "memory") && <label className={styles.ownCatalogField}><span>Typ pamięci</span><input maxLength={32} value={ownEditor.memoryType} onChange={(event) => setOwnEditor((current) => current ? { ...current, memoryType: event.target.value, error: null } : current)} placeholder="np. DDR5" aria-describedby={ownEditor.error ? "own-part-error" : undefined} /></label>}
                 </div>
                 {ownEditor.error && <p className={styles.ownCatalogError} id="own-part-error" role="alert">{ownEditor.error}</p>}
                 <div className={styles.ownCatalogFormActions}><button type="submit" className={styles.ownCatalogChoose}>Potwierdź</button><button type="button" className={styles.ownCatalogRemove} onClick={() => setOwnEditor(null)}>Anuluj</button></div>
@@ -946,8 +1039,10 @@ export default function Configurator() {
               </>}
             </div>
             {canSuggestNextCategory && nextCategory && <div className={styles.nextPart}><span>Następny krok</span><button type="button" onClick={() => { activateCategory(nextCategory); focusCatalog(); }}>Dalej: {componentCategoryLabels[nextCategory]} <span aria-hidden="true">→</span></button></div>}
-            {loading ? <div className={styles.state}><span className={styles.spinner} /><strong>Pobieramy części z bazy</strong><span>Za chwilę pokażemy dostępne modele.</span></div> : catalogError ? <div className={styles.state}><span className={styles.stateIcon}>!</span><strong>Katalog jest chwilowo niedostępny</strong><span>{catalogError}</span><button type="button" className={styles.retry} onClick={() => void loadCatalog()}>Spróbuj ponownie ↗</button></div> : listedParts.length === 0 ? <div className={styles.state}><span className={styles.stateIcon}>⌕</span><strong>{catalog.length ? "Brak pasujących części" : "Baza nie zawiera jeszcze części"}</strong><span>{catalog.length ? "Zmień wyszukiwaną frazę albo wybierz inną kategorię." : "Gdy dodasz produkty do bazy, pojawią się tutaj."}</span></div> : <div className={styles.productList} role="region" aria-label="Wyniki katalogu części" tabIndex={0}>
-              {listedParts.map((part) => <CatalogProduct key={part.id} part={part} selected={activePart?.id === part.id} hasSelection={Boolean(activePart)} disabledReason={getCompatibilityConflict(asDraftComponent(part), selectedForCompatibility)?.detail} onChoose={choosePart} />)}
+            {loading ? <div className={styles.state}><span className={styles.spinner} /><strong>Pobieramy części z bazy</strong><span>Za chwilę pokażemy dostępne modele.</span></div> : catalogError ? <div className={styles.state}><span className={styles.stateIcon}>!</span><strong>Katalog jest chwilowo niedostępny</strong><span>{catalogError}</span><button type="button" className={styles.retry} onClick={() => void loadCatalog()}>Spróbuj ponownie ↗</button></div> : listedParts.length === 0 ? <div className={styles.state}><span className={styles.stateIcon}>⌕</span><strong>{catalog.length ? "Brak pasujących części" : "Baza nie zawiera jeszcze części"}</strong><span>{catalog.length ? "Zmień wyszukiwaną frazę albo wybierz inną kategorię." : "Gdy dodasz produkty do bazy, pojawią się tutaj."}</span></div> : <div key={activeCategory + ":" + search} className={styles.productList} role="region" aria-label="Wyniki katalogu części" tabIndex={0}>
+              <div className={styles.resultInfo} role="status">Wyniki: {listedParts.length}</div>
+              {listedParts.slice(0, resultLimit).map((part) => <CatalogProduct key={part.id} part={part} selected={activePart?.id === part.id} hasSelection={Boolean(activePart)} disabledReason={getCompatibilityConflict(asDraftComponent(part), selectedForCompatibility)?.detail} onChoose={choosePart} />)}
+              {listedParts.length > resultLimit && <button className={styles.moreResults} type="button" onClick={() => setResultLimit((limit) => limit + resultsPerPage)}>Pokaż kolejne {Math.min(resultsPerPage, listedParts.length - resultLimit)} z {listedParts.length - resultLimit} pozostałych</button>}
             </div>}
           </div>
         </div>
@@ -956,9 +1051,36 @@ export default function Configurator() {
           <div className={styles.summaryTop}><p className={styles.eyebrow}>02 / TWÓJ ZESTAW</p><span className={styles.countBadge}>{representedCategories} / 8</span></div>
           <h2>Podsumowanie</h2>
           <p className={styles.summaryIntro}>Wybrane podzespoły, suma cen i wstępna kontrola zestawu.</p>
+          <ul className={styles.selectedList}>
+            {categories.map((category) => {
+              const part = selected.get(category);
+              if (!part) return null;
+              const price = priceOf(part);
+              return (
+                <li key={category}>
+                  <button type="button" className={styles.editPart} onClick={() => { activateCategory(category); focusCatalog(); }}>
+                    <small>{componentCategoryLabels[category]}</small>
+                    <strong>{part.source === "own" ? "Własna część" : part.name}</strong>
+                  </button>
+                  <span>{part.source === "own" ? "Własna" : price !== null ? money(price) : "Brak ceny"}</span>
+                  <button type="button" className={styles.removeSelection} aria-label={`Usuń: ${componentCategoryLabels[category]}`} onClick={() => {
+                    updateParts(draft.components.filter((item) => item.category !== category));
+                    if (ownEditor?.category === category) setOwnEditor(null);
+                  }}>×</button>
+                </li>
+              );
+            })}
+          </ul>
           <div className={styles.summaryRule} />
-          <div className={styles.totalRow}><span>Suma części z ceną</span><strong>{money(total)}</strong></div>
-          {(ownCount > 0 || missingPrices > 0) && <p className={styles.priceNote}>{[ownCount > 0 ? `Niewliczone: ${ownCount === 1 ? "część własna" : "części własne"}.` : "", missingPrices > 0 ? catalogError ? "Ceny zapisanych części są nieaktualne i nie są teraz wliczane." : `${missingPrices} ${missingPrices === 1 ? "część bez aktualnej ceny" : "części bez aktualnej ceny"} nie jest wliczana.` : ""].filter(Boolean).join(" ")}</p>}
+          <div className={styles.totalRow} aria-live="polite"><span>Suma części z ceną</span><strong>{money(total)}</strong></div>
+          {(ownCount > 0 || missingPrices > 0) && (
+            <p className={styles.priceNote}>
+              W sumie pominięto {ownCount > 0 && `części własne (${ownCount})`}
+              {ownCount > 0 && missingPrices > 0 && " i "}
+              {missingPrices > 0 && `części bez aktualnej ceny (${missingPrices})`}.
+            </p>
+          )}
+          <button type="button" className={styles.goToSave} onClick={openLibrary}>Przejdź do zapisu zestawu <span aria-hidden="true">↑</span></button>
           <div className={styles.progressBlock}><div><span>Kompletność</span><strong>{Math.round(representedCategories / categories.length * 100)}%</strong></div><div className={styles.progressTrack}><i style={{ width: `${representedCategories / categories.length * 100}%` }} /></div><div className={styles.progressCaption}>{representedCategories === 8 ? "Wszystkie główne części dodane" : `Dodaj jeszcze ${8 - representedCategories} ${representedCategories === 7 ? "część" : "części"}`}</div></div>
           <div className={styles.checks}><div className={styles.checkHead}><span>Wstępna kontrola</span><span className={styles.beta}>BETA</span></div>{checks.map((check) => <div key={check.title} className={styles.checkRow}><i className={`${styles.checkDot} ${check.state === "compatible" ? styles.checkGood : check.state === "warning" ? styles.checkWarn : ""}`} /><div><strong>{check.title}</strong><span>{check.detail}</span></div></div>)}<p className={styles.checkDisclaimer}>Kontrola obejmuje socket procesora i typ pamięci. Pozostałe parametry sprawdź przed zakupem.</p></div>
         </aside>

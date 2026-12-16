@@ -3,6 +3,7 @@ import {
   getSavedConfigurationUser,
   parseConfigurationId,
   privateHeaders,
+  rejectCrossSiteConfigurationWrite,
   readSavedConfigurationInput,
   SavedConfigurationRequestError,
   updateSavedConfiguration,
@@ -11,6 +12,9 @@ import {
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function PUT(request: Request, context: RouteContext) {
+  const crossSiteResponse = rejectCrossSiteConfigurationWrite(request);
+  if (crossSiteResponse) return crossSiteResponse;
+
   const account = await getSavedConfigurationUser();
   if (!account.ok) return account.response;
 
@@ -41,6 +45,9 @@ export async function PUT(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(_request: Request, context: RouteContext) {
+  const crossSiteResponse = rejectCrossSiteConfigurationWrite(_request);
+  if (crossSiteResponse) return crossSiteResponse;
+
   const account = await getSavedConfigurationUser();
   if (!account.ok) return account.response;
 

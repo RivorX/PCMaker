@@ -45,7 +45,7 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
   const [fullPreview, setFullPreview] = useState(false);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [loadError, setLoadError] = useState<"webgl" | "assets" | null>(null);
+  const [loadError, setLoadError] = useState<"webgl" | "context-lost" | "assets" | null>(null);
 
   useEffect(() => { selectedRef.current = selectedCategories; }, [selectedCategories]);
   useEffect(() => { activeRef.current = activeCategory; }, [activeCategory]);
@@ -59,6 +59,16 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
     const manager = new THREE.LoadingManager();
     let runtime: PcPreviewRuntime | null = null;
     let cancelled = false;
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      abortController.abort();
+      runtime?.dispose();
+      runtimeRef.current = null;
+      setLoadError("context-lost");
+      setLoadState("error");
+    };
+    // The canvas is created asynchronously and context loss does not bubble.
+    host.addEventListener("webglcontextlost", handleContextLost, true);
     setLoadState("loading");
     setLoadError(null);
 
@@ -91,6 +101,7 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
 
     return () => {
       cancelled = true;
+      host.removeEventListener("webglcontextlost", handleContextLost, true);
       abortController.abort();
       runtime?.dispose();
       if (runtimeRef.current === runtime) runtimeRef.current = null;
@@ -158,7 +169,9 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
 
   const errorMessage = loadError === "webgl"
     ? "Ta przeglądarka nie udostępnia WebGL. Włącz akcelerację sprzętową, aby obejrzeć model 3D."
-    : "Nie udało się wczytać modelu komputera. Sprawdź połączenie i spróbuj ponownie.";
+    : loadError === "context-lost"
+      ? "Przeglądarka przerwała wyświetlanie modelu. Wczytaj podgląd ponownie. Wybrane części pozostaną w zestawie."
+      : "Nie udało się wczytać modelu komputera. Sprawdź połączenie i spróbuj ponownie.";
 
   return (
     <div className={`${styles.preview} pc-layout-stage`} role="region" aria-label="Interaktywny, trójwymiarowy model komputera">

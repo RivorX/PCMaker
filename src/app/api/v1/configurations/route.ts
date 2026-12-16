@@ -3,6 +3,7 @@ import {
   getSavedConfigurationUser,
   listSavedConfigurations,
   privateHeaders,
+  rejectCrossSiteConfigurationWrite,
   readSavedConfigurationInput,
   SavedConfigurationRequestError,
 } from "@/lib/saved-configuration-api";
@@ -23,6 +24,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const crossSiteResponse = rejectCrossSiteConfigurationWrite(request);
+  if (crossSiteResponse) return crossSiteResponse;
+
   const account = await getSavedConfigurationUser();
   if (!account.ok) return account.response;
 

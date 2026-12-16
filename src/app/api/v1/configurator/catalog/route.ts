@@ -1,28 +1,6 @@
 import { CatalogUnavailableError, loadCatalogDataset } from "@/lib/catalog";
-import type { CatalogComponent, CatalogErrorResponse } from "@/types/catalog";
-import type { ComponentCategory } from "@/lib/drafts";
-
-interface ConfiguratorCatalogComponent {
-  id: string;
-  name: string;
-  category: ComponentCategory;
-  manufacturer: string;
-  description: string;
-  price: number | null;
-  socket: string;
-  memoryType: string;
-}
-
-const toConfiguratorComponent = (component: CatalogComponent): ConfiguratorCatalogComponent => ({
-  id: component.id,
-  name: component.name,
-  category: component.category,
-  manufacturer: component.manufacturer,
-  description: component.description,
-  price: component.price,
-  socket: component.specifications.socket || component.specifications.Socket || "",
-  memoryType: component.specifications.memoryType || component.specifications["Typ pamięci"] || component.specifications["Pamięć"] || "",
-});
+import type { CatalogErrorResponse } from "@/types/catalog";
+import { toConfiguratorCatalogFields } from "@/lib/configurator-catalog-fields";
 
 const unavailableResponse = (): Response => Response.json(
   {
@@ -37,7 +15,7 @@ export async function GET() {
   try {
     const dataset = await loadCatalogDataset();
     return Response.json(
-      { data: dataset.components.map(toConfiguratorComponent) },
+      { data: dataset.components.map(toConfiguratorCatalogFields) },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

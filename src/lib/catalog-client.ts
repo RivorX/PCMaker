@@ -1,18 +1,9 @@
-import type { ComponentCategory } from "@/lib/drafts";
+import type { ConfiguratorCatalogFields } from "./configurator-catalog-fields";
 
-export interface ConfiguratorCatalogComponent {
-  id: string;
-  name: string;
-  category: ComponentCategory;
-  manufacturer: string;
-  description: string;
-  price: number | null;
-  socket: string;
-  memoryType: string;
-}
+export type ConfiguratorCatalogComponent = ConfiguratorCatalogFields;
 
-export async function fetchCatalog(): Promise<ConfiguratorCatalogComponent[]> {
-  const response = await fetch("/api/v1/configurator/catalog", { cache: "no-store" });
+export async function fetchCatalog(signal?: AbortSignal): Promise<ConfiguratorCatalogComponent[]> {
+  const response = await fetch("/api/v1/configurator/catalog", { cache: "no-store", signal });
   const body = await response.json() as {
     data?: ConfiguratorCatalogComponent[];
     message?: string;

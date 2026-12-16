@@ -28,6 +28,7 @@ const category = (components: ManualComponent[], name: ComparableCategory) =>
 
 /** Treat internal whitespace and casing as presentation differences only. */
 export const normalizeSocket = (value: string): string | null => {
+  if (/\b(?:UNKNOWN|UNSPECIFIED|NONE|N\/?A|TBD)\b/i.test(value)) return null;
   const normalized = value.trim().toLocaleUpperCase("en-US").replace(/\s+/g, "");
   return /^[A-Z]{1,8}\d{1,6}(?:\+|-\d{1,2})?$/.test(normalized) ? normalized : null;
 };
@@ -35,7 +36,7 @@ export const normalizeSocket = (value: string): string | null => {
 /** Return one exact DDR family; LPDDR and mixed/unknown values stay unknown. */
 export const normalizeMemoryType = (value: string): string | null => {
   const source = value.trim().toLocaleUpperCase("en-US");
-  if (!source || /LPDDR/.test(source)) return null;
+  if (!source || /LPDDR|UNKNOWN|UNSPECIFIED|\bTBD\b/.test(source)) return null;
   const matches = [...source.matchAll(/(?:^|[^A-Z0-9])DDR([2-5])(?=$|[^A-Z0-9])/g)].map((match) => `DDR${match[1]}`);
   const unique = [...new Set(matches)];
   return unique.length === 1 ? unique[0] : null;
@@ -101,7 +102,6 @@ export const getConfigurationValidationError = (components: ManualComponent[]): 
     const validation = validateOwnPart(component);
     if (!validation.valid) return `Własna część — ${componentCategoryLabels[component.category]}: ${validation.detail}`;
   }
-  if (!components.some((component) => component.source === "own")) return null;
   const conflict = components.flatMap((candidate, index) => {
     const otherParts = components.slice(0, index).concat(components.slice(index + 1));
     const result = getCompatibilityConflict(candidate, otherParts);

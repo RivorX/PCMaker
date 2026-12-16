@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
-import { getConfigurationValidationError } from "@/lib/compatibility";
+import { CatalogUnavailableError, loadCatalogDataset } from "@/lib/catalog";
 import { adminDataConnect } from "@/lib/firebase-admin";
 import { normalizeUserId, SESSION_COOKIE, verifySession } from "@/lib/auth";
 import {
@@ -11,14 +11,17 @@ import {
   type ManualComponent,
 } from "@/lib/drafts";
 import {
-  MAX_CONFIGURATION_NAME_LENGTH,
+  MAX_SAVED_CONFIGURATIONS,
   normalizeConfigurationName,
   SAVED_CONFIGURATION_LIBRARY_VERSION,
   type SavedConfiguration,
 } from "@/lib/saved-configurations";
-
-const MAX_REQUEST_BYTES = 128 * 1024;
-const MAX_SAVED_TOTAL_PRICE = 9_999_999_999.99;
+import {
+  readConfigurationRequestValue,
+  SavedConfigurationRequestError,
+  validateSavedConfigurationInput,
+  type SavedConfigurationInput,
+} from "@/lib/saved-configuration-validation";
 
 type ConfigurationSnapshot = {
   version: typeof SAVED_CONFIGURATION_LIBRARY_VERSION;
@@ -53,21 +56,7 @@ type SavedConfigurationMutationVariables = {
   savedSnapshot: ConfigurationSnapshot;
 };
 
-type SavedConfigurationInput = {
-  id?: string;
-  name: string;
-  description?: string | null;
-  totalPrice: number;
-  savedSnapshot: ConfigurationSnapshot;
-  configuration: Omit<SavedConfiguration, "id" | "createdAt" | "updatedAt">;
-};
-
-export class SavedConfigurationRequestError extends Error {
-  constructor(message: string, readonly status = 400) {
-    super(message);
-    this.name = "SavedConfigurationRequestError";
-  }
-}
+export { SavedConfigurationRequestError } from "@/lib/saved-configuration-validation";
 
 export async function getSavedConfigurationUser(): Promise<
   | { ok: true; userId: string }
@@ -110,79 +99,20 @@ export async function getSavedConfigurationUser(): Promise<
 }
 
 export async function readSavedConfigurationInput(request: Request): Promise<SavedConfigurationInput> {
-  const contentLength = request.headers.get("content-length");
-  if (contentLength && Number(contentLength) > MAX_REQUEST_BYTES) {
-    throw new SavedConfigurationRequestError("Zestaw zawiera zbyt dużo danych.");
+  const value = await readConfigurationRequestValue(request);
+  if (hasCatalogComponent(value)) {
+    let dataset;
+    try {
+      dataset = await loadCatalogDataset();
+    } catch (error) {
+      if (error instanceof CatalogUnavailableError) {
+        throw new SavedConfigurationRequestError("Nie można zweryfikować części, ponieważ katalog danych jest niedostępny. Spróbuj ponownie później.", 503);
+      }
+      throw new SavedConfigurationRequestError("Nie udało się zweryfikować katalogu części. Spróbuj ponownie później.", 503);
+    }
+    return validateSavedConfigurationInput(value, dataset);
   }
-
-  let raw: string;
-  try {
-    raw = await request.text();
-  } catch {
-    throw new SavedConfigurationRequestError("Nie udało się odczytać danych zestawu.");
-  }
-  if (new TextEncoder().encode(raw).byteLength > MAX_REQUEST_BYTES) {
-    throw new SavedConfigurationRequestError("Zestaw zawiera zbyt dużo danych.");
-  }
-
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw new SavedConfigurationRequestError("Nieprawidłowe dane zestawu.");
-  }
-  if (!isRecord(value) || typeof value.title !== "string" || !Array.isArray(value.components) || value.components.length > 30) {
-    throw new SavedConfigurationRequestError("Nieprawidłowa nazwa lub lista części.");
-  }
-  if (value.title.length > MAX_CONFIGURATION_NAME_LENGTH) {
-    throw new SavedConfigurationRequestError("Nazwa zestawu może mieć maksymalnie 80 znaków.");
-  }
-  if (value.description !== undefined && value.description !== null
-    && typeof value.description !== "string") {
-    throw new SavedConfigurationRequestError("Opis zestawu musi być tekstem.");
-  }
-  if (typeof value.description === "string" && value.description.length > MAX_CONFIGURATION_DESCRIPTION_LENGTH) {
-    throw new SavedConfigurationRequestError(`Opis zestawu może mieć maksymalnie ${MAX_CONFIGURATION_DESCRIPTION_LENGTH} znaków.`);
-  }
-  if (value.requestId !== undefined && (typeof value.requestId !== "string" || !normalizeUserId(value.requestId))) {
-    throw new SavedConfigurationRequestError("Nieprawidłowy identyfikator ponowienia zapisu.");
-  }
-
-  const draft = parseConfigurationDraft(JSON.stringify({
-    version: CONFIGURATION_DRAFT_VERSION,
-    title: value.title,
-    components: value.components,
-    updatedAt: new Date().toISOString(),
-  }));
-  if (!draft) {
-    throw new SavedConfigurationRequestError("Zestaw zawiera nieprawidłowe dane części.");
-  }
-  const compatibilityError = getConfigurationValidationError(draft.components);
-  if (compatibilityError) throw new SavedConfigurationRequestError(compatibilityError);
-
-  const title = normalizeConfigurationName(draft.title);
-  const description = typeof value.description === "string"
-    ? value.description.trim() || null
-    : value.description;
-  const components = draft.components.map(cleanComponent);
-  const totalPrice = Math.round(components.reduce((sum, component) => sum + (component.price ?? 0), 0) * 100) / 100;
-  if (!Number.isFinite(totalPrice) || totalPrice > MAX_SAVED_TOTAL_PRICE) {
-    throw new SavedConfigurationRequestError("Łączna cena zestawu jest nieprawidłowa.");
-  }
-
-  return {
-    id: typeof value.requestId === "string" ? normalizeUserId(value.requestId) ?? undefined : undefined,
-    name: title,
-    description,
-    totalPrice,
-    savedSnapshot: { version: SAVED_CONFIGURATION_LIBRARY_VERSION, components },
-    configuration: {
-      version: SAVED_CONFIGURATION_LIBRARY_VERSION,
-      title,
-      ...(description ? { description } : {}),
-      components,
-    },
-  };
+  return validateSavedConfigurationInput(value);
 }
 
 export async function listSavedConfigurations(userId: string): Promise<SavedConfiguration[]> {
@@ -222,6 +152,23 @@ export async function getSavedConfiguration(userId: string, id: string): Promise
 
 export async function createSavedConfiguration(userId: string, input: SavedConfigurationInput): Promise<SavedConfiguration> {
   const id = input.id ?? randomUUID();
+  const existingBeforeInsert = await getSavedConfiguration(userId, id);
+  if (existingBeforeInsert) {
+    if (sameSnapshot(existingBeforeInsert, input.configuration)) return existingBeforeInsert;
+    throw new SavedConfigurationRequestError("Ten identyfikator zapisu jest już używany przez inny zestaw.", 409);
+  }
+
+  const { data: firstPage } = await adminDataConnect.executeQuery<
+    SavedConfigurationQueryData,
+    SavedConfigurationQueryVariables
+  >("ListUserSavedPcConfigurations", { userId, offset: 0 });
+  if ((firstPage.pcConfigurations ?? []).length >= MAX_SAVED_CONFIGURATIONS) {
+    throw new SavedConfigurationRequestError(
+      `Osiągnięto limit ${MAX_SAVED_CONFIGURATIONS} zapisanych zestawów. Usuń jeden, aby dodać nowy.`,
+      409,
+    );
+  }
+
   let mutationSucceeded = false;
   try {
     await adminDataConnect.executeMutation<
@@ -241,9 +188,9 @@ export async function createSavedConfiguration(userId: string, input: SavedConfi
     // same id and owner so a retry returns the row already created.
   }
 
-  const existing = await getSavedConfiguration(userId, id);
-  if (existing) {
-    if (sameSnapshot(existing, input.configuration)) return existing;
+  const existingAfterInsert = await getSavedConfiguration(userId, id);
+  if (existingAfterInsert) {
+    if (sameSnapshot(existingAfterInsert, input.configuration)) return existingAfterInsert;
     throw new SavedConfigurationRequestError("Ten identyfikator zapisu jest już używany przez inny zestaw.", 409);
   }
 
@@ -353,7 +300,7 @@ function cleanComponent(component: ManualComponent): ManualComponent {
 function sameSnapshot(existing: SavedConfiguration, expected: SavedConfigurationInput["configuration"]): boolean {
   return existing.title === expected.title
     && (existing.description ?? "") === (expected.description ?? "")
-    && JSON.stringify(existing.components) === JSON.stringify(expected.components);
+    && JSON.stringify(existing.components.map(cleanComponent)) === JSON.stringify(expected.components.map(cleanComponent));
 }
 
 function isValidDate(value: unknown): value is string {
@@ -364,4 +311,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function hasCatalogComponent(value: unknown): boolean {
+  return isRecord(value)
+    && Array.isArray(value.components)
+    && value.components.some((component) => isRecord(component) && component.source !== "own");
+}
+
 export const privateHeaders = { "Cache-Control": "private, no-store" };
+
+export function rejectCrossSiteConfigurationWrite(request: Request): Response | null {
+  if (request.headers.get("sec-fetch-site")?.toLowerCase() !== "cross-site") return null;
+  return Response.json(
+    { error: "Żądania zapisu między witrynami są niedozwolone." },
+    { status: 403, headers: privateHeaders },
+  );
+}

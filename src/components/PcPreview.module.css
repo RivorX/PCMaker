@@ -1,4 +1,5 @@
 .preview {
+  container-type: inline-size;
   position: absolute;
   z-index: 1;
   inset: 0;
@@ -151,7 +152,7 @@
 .webglFallback p { max-width: 340px; margin: 0; color: var(--ink-inverse-muted); font-size: 12px; line-height: 1.55; }
 .loading { position: absolute; z-index: 5; top: 50%; left: 50%; display: flex; align-items: center; gap: 11px; padding: 14px 17px; border: 1px solid color-mix(in srgb, var(--steel) 20%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--navy-deep) 90%, transparent); color: var(--line-strong); font-size: 12px; transform: translate(-50%, -50%); pointer-events: none; backdrop-filter: blur(10px); }
 
-@media (max-width: 760px) {
+@container (max-width: 760px) {
   .controls { top: 12px; right: 12px; gap: 2px; padding: 4px; }
   .controls button { min-width: 42px; height: 30px; padding: 0 7px; font-size: 9px; }
   .controls .zoomButton { min-width: 29px; }
@@ -159,11 +160,11 @@
   .interactionHint { right: 12px; bottom: 13px; max-width: 220px; font-size: 9px; }
   .layoutFooter { gap: 8px; padding: 11px 14px 13px; }
   .layoutSliderRow { gap: 10px; }
-  .gridLabel { min-width: 0; max-width: min(158px, calc(50vw - 22px)); padding: 6px 5px; }
+  .gridLabel { min-width: 0; max-width: min(158px, calc(50cqw - 22px)); padding: 6px 5px; }
   .gridLabelCategory, .gridLabelProduct { font-size: 10px; }
 }
 
-@media (max-width: 430px) {
+@container (max-width: 430px) {
   .controls { top: 10px; right: 9px; gap: 1px; }
   .controls button { min-width: 37px; padding: 0 5px; font-size: 9px; }
   .controls .zoomButton { min-width: 26px; }
@@ -172,5 +173,5 @@
   .layoutSliderRow { grid-template-columns: max-content minmax(44px, 1fr) max-content; gap: 7px; }
   .layoutEndpoint { font-size: 9px; }
   .layoutHeading label { font-size: 9px; }
-  .gridLabel { min-width: 0; max-width: min(150px, calc(50vw - 18px)); padding: 5px 4px; }
+  .gridLabel { min-width: 0; max-width: min(150px, calc(50cqw - 18px)); padding: 5px 4px; }
 }

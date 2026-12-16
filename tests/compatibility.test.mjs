@@ -26,8 +26,11 @@ test("normalizes socket spacing and recognizes only exact DDR families", () => {
   assert.equal(normalizeSocket("AM5"), "AM5");
   assert.equal(normalizeSocket("LGA 2011-3"), "LGA2011-3");
   assert.equal(normalizeSocket("unknown"), null);
+  assert.equal(normalizeSocket("Unknown 5"), null);
+  assert.equal(normalizeSocket("Not specified AM5"), null);
   assert.equal(normalizeMemoryType("DDR5 UDIMM"), "DDR5");
   assert.equal(normalizeMemoryType("LPDDR5"), null);
+  assert.equal(normalizeMemoryType("Unknown DDR5"), null);
   assert.equal(normalizeMemoryType("DDR4 / DDR5"), null);
 });
 
@@ -36,6 +39,8 @@ test("checks CPU socket and motherboard memory independently", () => {
   const motherboard = part("motherboard", { socket: "LGA1700", memoryType: "DDR5" });
   const memory = part("memory", { memoryType: "DDR4" });
   const checks = getCompatibilityChecks([cpu, motherboard, memory]);
+  assert.match(getConfigurationValidationError([cpu, motherboard, memory]), /DDR4/);
+  assert.equal(getConfigurationValidationError([cpu, motherboard]), null);
   assert.equal(checks.find((check) => check.title === "Socket procesora")?.state, "compatible");
   assert.equal(checks.find((check) => check.title === "Typ pamięci RAM")?.state, "warning");
   const missingCpu = getCompatibilityChecks([motherboard, part("gpu")]);
