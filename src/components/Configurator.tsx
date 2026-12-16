@@ -94,26 +94,27 @@ const resultsPerPage = 30;
 
 type CatalogProductProps = {
   part: ConfiguratorCatalogComponent;
-  selected: boolean;
+  onRemove?: () => void;
   hasSelection: boolean;
   disabledReason?: string;
   onChoose: (part: ConfiguratorCatalogComponent) => void;
 };
 
-const CatalogProduct = memo(function CatalogProduct({ part, selected, hasSelection, disabledReason, onChoose }: CatalogProductProps) {
-  const action = disabledReason ? "Niezgodny" : selected ? "Wybrano" : hasSelection ? "Zamień" : "Wybierz";
+const CatalogProduct = memo(function CatalogProduct({ part, onRemove, hasSelection, disabledReason, onChoose }: CatalogProductProps) {
+  const selected = Boolean(onRemove);
+  const action = selected ? "Usuń" : disabledReason ? "Niezgodny" : hasSelection ? "Zamień" : "Wybierz";
   const description = part.description || [part.socket && "Socket " + part.socket, part.memoryType].filter(Boolean).join(" · ") || "Szczegóły produktu nie są dostępne";
   return (
     <article className={`${styles.product} ${selected ? styles.productSelected : ""}`}>
       <span className={styles.productIcon}>{categoryIcons[part.category]}</span>
       <div className={styles.productInfo}>
-        <span className={styles.maker}>{part.manufacturer || componentCategoryLabels[part.category]}</span>
+        <span className={styles.maker}>{part.manufacturer || componentCategoryLabels[part.category]}{selected && " · Wybrano ✓"}</span>
         <strong>{part.name}</strong>
         <p>{description}</p>
       </div>
       <div className={styles.productBuy}>
         {typeof part.price === "number" && Number.isFinite(part.price) ? <strong>{money(part.price)}</strong> : <strong className={styles.unknownPrice}>Brak ceny</strong>}
-        <button type="button" disabled={Boolean(disabledReason) || selected} title={disabledReason} aria-label={[action, part.name, disabledReason].filter(Boolean).join(" · ")} onClick={() => onChoose(part)}>{action}{selected && " ✓"}</button>
+        <button type="button" disabled={!selected && Boolean(disabledReason)} title={disabledReason} aria-label={[action, part.name, disabledReason].filter(Boolean).join(" · ")} onClick={onRemove ?? (() => onChoose(part))}>{action}</button>
         {disabledReason && <span className={styles.compatibilityReason} role="note">{disabledReason}</span>}
       </div>
     </article>
@@ -183,7 +184,6 @@ export default function Configurator() {
   const [loading, setLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<ComponentCategory>("cpu");
-  const [hasInspectedCategory, setHasInspectedCategory] = useState(false);
   const libraryRequestIdRef = useRef(0);
   const draftRef = useRef(draft);
   const createRequestRef = useRef<{ key: string; id: string } | null>(null);
@@ -199,8 +199,6 @@ export default function Configurator() {
   const [lastAddedCategory, setLastAddedCategory] = useState<ComponentCategory | null>(null);
   const previewRef = useRef<HTMLDetailsElement>(null);
   const [previewExpanded, setPreviewExpanded] = useState(true);
-  const [loadedThumbnailCategories, setLoadedThumbnailCategories] = useState<ReadonlySet<ConfigurableCategory>>(() => new Set());
-  const [failedThumbnailCategories, setFailedThumbnailCategories] = useState<ReadonlySet<ConfigurableCategory>>(() => new Set());
   const savedLibraryRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -224,21 +222,6 @@ export default function Configurator() {
   }, [libraryNotice]);
 
   useEffect(() => { draftRef.current = draft; }, [draft]);
-
-  useEffect(() => {
-    let cancelled = false;
-    for (const category of categories) {
-      if (category === "other") continue;
-      const image = new Image();
-      image.src = `/models/pc/thumbnails/${category}.webp`;
-      void image.decode().then(() => {
-        if (!cancelled) setLoadedThumbnailCategories((current) => new Set(current).add(category));
-      }).catch(() => {
-        if (!cancelled) setFailedThumbnailCategories((current) => new Set(current).add(category));
-      });
-    }
-    return () => { cancelled = true; };
-  }, []);
 
   useEffect(() => {
     const dialog = savedDialogRef.current;
@@ -512,7 +495,6 @@ export default function Configurator() {
 
   const openOwnEditor = (category: OwnEditableCategory) => {
     setActiveCategory(category);
-    setHasInspectedCategory(true);
     setSearch("");
     const current = selected.get(category);
     setOwnEditor({ category, socket: current?.source === "own" ? current.socket : "", memoryType: current?.source === "own" ? current.memoryType : "", error: null });
@@ -560,7 +542,6 @@ export default function Configurator() {
       return;
     }
     setActiveCategory(category);
-    setHasInspectedCategory(true);
     setSearch("");
     updateParts([
       ...draft.components.filter((part) => part.category !== category),
@@ -746,7 +727,6 @@ export default function Configurator() {
     setActiveCategory("cpu");
     setSearch("");
     setResultLimit(resultsPerPage);
-    setHasInspectedCategory(false);
   };
 
   const loadSavedConfiguration = (id: string) => {
@@ -883,7 +863,6 @@ export default function Configurator() {
     setOwnEditor(null);
     setResultLimit(resultsPerPage);
     setActiveCategory(category);
-    setHasInspectedCategory(true);
     setSearch("");
   }, []);
 
@@ -982,30 +961,28 @@ export default function Configurator() {
               <div className={styles.previewPane}><PcPreview selectedParts={previewParts} activeCategory={activeCategory} onSelectCategory={activateCategory} /></div>
               <details className={styles.partDetails}>
                 <summary className={styles.partToggle}>Szczegóły części · {componentCategoryLabels[activeCategory]}</summary>
-                <aside className={styles.stageInspector} aria-live="polite">
-                {activePart ? <><div className={`${styles.inspectorProduct} ${activePart.source === "own" ? styles.ownPartCard : ""}`}><span className={styles.productIcon}>{categoryIcons[activeCategory]}</span><div><small>{activePart.source === "own" ? "MAM WŁASNĄ CZĘŚĆ" : "WYBRANO"}</small><strong>{activePart.source === "own" ? `Własna część · ${componentCategoryLabels[activeCategory]}` : activePart.name}</strong>{activePart.source === "own" ? <span>Poza katalogiem i sumą ceny. Sprawdź parametry przed zakupem.</span> : activePart.manufacturer && <span>{activePart.manufacturer}</span>}</div></div><div className={styles.inspectorActions}><button type="button" className={styles.inspectorPrimary} onClick={focusCatalog}>Zobacz opcje z katalogu <span>↓</span></button><button type="button" className={styles.removePart} onClick={() => updateParts(draft.components.filter((part) => part.category !== activeCategory))}>Usuń wybraną część ×</button></div></> : <><div className={styles.inspectorEmpty}><span className={styles.focusPlus}>＋</span><div><strong>Jeszcze nie wybrano</strong><span>Kliknij model albo wybierz część z katalogu.</span></div></div><button type="button" className={styles.inspectorPrimary} onClick={() => chooseOwnPart(activeCategory)}>Mam własną część</button><button type="button" className={styles.inspectorPrimary} onClick={focusCatalog}>Dobierz {componentCategoryLabels[activeCategory].toLocaleLowerCase("pl-PL")} z katalogu <span>↓</span></button></>}
-                {activeCategory !== "other" && (activePart || hasInspectedCategory) && (
-                  <div className={styles.categoryInfo} data-active-category={activeCategory}>
-                    <div className={styles.categoryInfoArt}>
-                      {loadedThumbnailCategories.has(activeVisualCategory) && !failedThumbnailCategories.has(activeVisualCategory) && (
-                        <img
-                          key={activeVisualCategory}
-                          className={styles.categoryThumbnail}
-                          src={`/models/pc/thumbnails/${activeVisualCategory}.webp`}
-                          alt={`Poglądowy model kategorii: ${componentCategoryLabels[activeVisualCategory]}`}
-                          decoding="sync"
-                        />
-                      )}
-                      <span className={styles.categoryInfoHint}>MODEL POGLĄDOWY</span>
-                    </div>
-                    <div className={styles.categoryInfoCopy}>
-                      <span>FUNKCJA CZĘŚCI</span>
-                      <p>{categoryDescriptions[activeVisualCategory]}</p>
-                    </div>
+                <div className={styles.partBody}>
+                  <img
+                    className={styles.partThumbnail}
+                    src={`/models/pc/thumbnails/${activeVisualCategory}.webp`}
+                    alt={`Poglądowy wygląd części: ${componentCategoryLabels[activeVisualCategory]}`}
+                    width={72}
+                    height={72}
+                    loading="lazy"
+                  />
+                  <div className={styles.partCopy} aria-live="polite">
+                    {activePart && <strong>{activePart.source === "own" ? "Własna część" : activePart.name}</strong>}
+                    <p>{[activePart?.socket, activePart?.memoryType].filter(Boolean).join(" · ") || categoryDescriptions[activeVisualCategory]}</p>
                   </div>
-                )}
-                <div className={styles.modelLegend}><span><i className={styles.legendBright} /> Wybrano</span><span><i className={styles.legendDim} /> Do wyboru</span></div>
-                </aside>
+                  <div className={styles.partActions}>
+                    <button type="button" onClick={focusCatalog}>{activePart ? "Zmień część" : "Wybierz z katalogu"}</button>
+                    {activePart ? (
+                      <button type="button" onClick={() => updateParts(draft.components.filter((part) => part.category !== activeCategory))}>Usuń</button>
+                    ) : (
+                      <button type="button" onClick={() => chooseOwnPart(activeCategory)}>Mam własną</button>
+                    )}
+                  </div>
+                </div>
               </details>
             </section>
           </details>
@@ -1041,7 +1018,18 @@ export default function Configurator() {
             {canSuggestNextCategory && nextCategory && <div className={styles.nextPart}><span>Następny krok</span><button type="button" onClick={() => { activateCategory(nextCategory); focusCatalog(); }}>Dalej: {componentCategoryLabels[nextCategory]} <span aria-hidden="true">→</span></button></div>}
             {loading ? <div className={styles.state}><span className={styles.spinner} /><strong>Pobieramy części z bazy</strong><span>Za chwilę pokażemy dostępne modele.</span></div> : catalogError ? <div className={styles.state}><span className={styles.stateIcon}>!</span><strong>Katalog jest chwilowo niedostępny</strong><span>{catalogError}</span><button type="button" className={styles.retry} onClick={() => void loadCatalog()}>Spróbuj ponownie ↗</button></div> : listedParts.length === 0 ? <div className={styles.state}><span className={styles.stateIcon}>⌕</span><strong>{catalog.length ? "Brak pasujących części" : "Baza nie zawiera jeszcze części"}</strong><span>{catalog.length ? "Zmień wyszukiwaną frazę albo wybierz inną kategorię." : "Gdy dodasz produkty do bazy, pojawią się tutaj."}</span></div> : <div key={activeCategory + ":" + search} className={styles.productList} role="region" aria-label="Wyniki katalogu części" tabIndex={0}>
               <div className={styles.resultInfo} role="status">Wyniki: {listedParts.length}</div>
-              {listedParts.slice(0, resultLimit).map((part) => <CatalogProduct key={part.id} part={part} selected={activePart?.id === part.id} hasSelection={Boolean(activePart)} disabledReason={getCompatibilityConflict(asDraftComponent(part), selectedForCompatibility)?.detail} onChoose={choosePart} />)}
+              {listedParts.slice(0, resultLimit).map((part) => (
+                <CatalogProduct
+                  key={part.id}
+                  part={part}
+                  onRemove={activePart?.source !== "own" && activePart?.id === part.id
+                    ? () => updateParts(draft.components.filter((item) => item.category !== part.category))
+                    : undefined}
+                  hasSelection={Boolean(activePart)}
+                  disabledReason={getCompatibilityConflict(asDraftComponent(part), selectedForCompatibility)?.detail}
+                  onChoose={choosePart}
+                />
+              ))}
               {listedParts.length > resultLimit && <button className={styles.moreResults} type="button" onClick={() => setResultLimit((limit) => limit + resultsPerPage)}>Pokaż kolejne {Math.min(resultsPerPage, listedParts.length - resultLimit)} z {listedParts.length - resultLimit} pozostałych</button>}
             </div>}
           </div>

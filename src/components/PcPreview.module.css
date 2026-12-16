@@ -175,3 +175,14 @@
   .layoutHeading label { font-size: 9px; }
   .gridLabel { min-width: 0; max-width: min(150px, calc(50cqw - 18px)); padding: 5px 4px; }
 }
+
+@media (max-width: 760px) {
+  .controls { top: 4px; left: 5px; right: auto; gap: 1px; padding: 2px; }
+  .controls button, .controls .zoomButton { min-width: 38px; height: 38px; padding: 0 4px; }
+  .controlDivider, .interactionHint, .layoutHeading, .webglFallback > span { display: none; }
+  .previewToggle { top: 6px; right: 6px; width: min(94px, calc(100% - 214px)); min-height: 38px; padding: 2px; }
+  .layoutFooter { padding: 0 10px; }
+  .layoutRange { box-sizing: border-box; height: 40px; padding-block: 18px; background-clip: content-box !important; }
+  .layoutRange::-webkit-slider-thumb { width: 18px; height: 18px; }
+  .webglFallback { inset: 4px; padding: 8px; gap: 5px; overflow-y: auto; }
+}
