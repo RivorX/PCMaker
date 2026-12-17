@@ -4,6 +4,7 @@ import {
   getCompatibilityChecks,
   getCompatibilityConflict,
   getConfigurationValidationError,
+  isConfirmedCompatible,
   normalizeMemoryType,
   normalizeSocket,
   validateOwnPart,
@@ -62,6 +63,20 @@ test("blocks only confirmed conflicts involving a candidate category", () => {
   assert.equal(getCompatibilityConflict(part("gpu"), [cpu, motherboard, memory]), null);
   assert.equal(getCompatibilityConflict(part("cpu", { socket: "unknown" }), [motherboard]), null);
   assert.match(getCompatibilityConflict(part("cpu", { source: "own", socket: "AM5" }), [motherboard])?.detail ?? "", /LGA1700/);
+});
+
+test("confirms candidates only when every present relevant relation is known and compatible", () => {
+  const cpu = part("cpu", { id: "cpu-1", socket: "AM5" });
+  const board = part("motherboard", { id: "board-1", socket: "AM5", memoryType: "DDR5" });
+  const ram = part("memory", { id: "ram-1", memoryType: "DDR5" });
+  assert.equal(isConfirmedCompatible(cpu, [board]), true);
+  assert.equal(isConfirmedCompatible(ram, [board]), true);
+  assert.equal(isConfirmedCompatible(board, [cpu, ram]), true);
+  assert.equal(isConfirmedCompatible(cpu, [part("gpu")]), false);
+  assert.equal(isConfirmedCompatible(part("gpu"), [board]), false);
+  assert.equal(isConfirmedCompatible(cpu, [part("motherboard", { socket: "" })]), false);
+  assert.equal(isConfirmedCompatible(board, [cpu, ram, part("memory", { id: "ram-2", memoryType: "" })]), false);
+  assert.equal(isConfirmedCompatible(cpu, [cpu, board]), true);
 });
 
 test("validates own fields, preserves legacy unknowns, and includes normalized fields in dirty keys", () => {

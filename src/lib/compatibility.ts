@@ -72,16 +72,34 @@ const memoryCheck = (motherboard: ManualComponent | undefined, memory: ManualCom
   return { state: "warning", title: "Typ pamięci RAM", detail: `Płyta ma ${motherboardMemory}, a pamięć ${memoryMemory}. Wybór jest niezgodny.` };
 };
 
+/** Compatibility relationships between a candidate and the other selected parts. */
+const candidateRelationChecks = (candidate: ManualComponent, existing: ManualComponent[]): CompatibilityCheck[] => {
+  const others = existing.filter((part) => part.id !== candidate.id);
+  switch (candidate.category) {
+    case "cpu":
+      return others.filter((part) => part.category === "motherboard").map((board) => socketCheck(candidate, board));
+    case "motherboard":
+      return [
+        ...others.filter((part) => part.category === "cpu").map((cpu) => socketCheck(cpu, candidate)),
+        ...others.filter((part) => part.category === "memory").map((memory) => memoryCheck(candidate, memory)),
+      ];
+    case "memory":
+      return others.filter((part) => part.category === "motherboard").map((board) => memoryCheck(board, candidate));
+    default:
+      return [];
+  }
+};
+
 /** Check only relationships touched by a new catalog choice. */
 export const getCompatibilityConflict = (candidate: ManualComponent, existing: ManualComponent[]): CompatibilityConflict | null => {
-  const touched = candidate.category;
-  if (touched !== "cpu" && touched !== "motherboard" && touched !== "memory") return null;
-  const board = touched === "motherboard" ? candidate : category(existing, "motherboard");
-  const checks: CompatibilityCheck[] = [];
-  if (touched !== "memory") checks.push(socketCheck(touched === "cpu" ? candidate : category(existing, "cpu"), board));
-  if (touched !== "cpu") checks.push(memoryCheck(board, touched === "memory" ? candidate : category(existing, "memory")));
-  const conflict = checks.find(({ state }) => state === "warning");
+  const conflict = candidateRelationChecks(candidate, existing).find(({ state }) => state === "warning");
   return conflict ? { title: conflict.title, detail: conflict.detail } : null;
+};
+
+/** True only when the candidate has at least one confirmed compatible relation. */
+export const isConfirmedCompatible = (candidate: ManualComponent, existing: ManualComponent[]): boolean => {
+  const checks = candidateRelationChecks(candidate, existing);
+  return checks.length > 0 && checks.every(({ state }) => state === "compatible");
 };
 
 export const validateOwnPart = (part: ManualComponent): OwnPartValidation => {

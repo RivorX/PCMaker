@@ -32,7 +32,7 @@ import {
   readConfigurationHandoff,
   writeGuestConfigurationDraft,
 } from "@/lib/configuration-handoff";
-import { getCompatibilityChecks, getCompatibilityConflict, getConfigurationValidationError, validateOwnPart } from "@/lib/compatibility";
+import { getCompatibilityChecks, getCompatibilityConflict, getConfigurationValidationError, isConfirmedCompatible, validateOwnPart } from "@/lib/compatibility";
 import styles from "./Configurator.module.css";
 
 const categories: ComponentCategory[] = ["cpu", "motherboard", "memory", "gpu", "storage", "psu", "case", "cooling"];
@@ -180,6 +180,7 @@ export default function Configurator() {
   const [{ items: catalog, index: catalogIndex }, setCatalog] = useState<{ items: ConfiguratorCatalogComponent[]; index: CatalogIndex }>(() => ({ items: [], index: new Map() }));
   const catalogIndexRef = useRef<CatalogIndex>(new Map());
   const catalogRequest = useRef<AbortController | null>(null);
+  const [compatibleOnly, setCompatibleOnly] = useState(false);
   const [resultLimit, setResultLimit] = useState(resultsPerPage);
   const [loading, setLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -432,15 +433,20 @@ export default function Configurator() {
   const activePart = selected.get(activeCategory);
   const activeVisualCategory: ConfigurableCategory = activeCategory === "other" ? "cpu" : activeCategory;
   const selectedForCompatibility = useMemo(() => [...selected.values()], [selected]);
+  const canFilterCompatibility = activeCategory === "motherboard"
+    ? selected.has("cpu") || selected.has("memory")
+    : (activeCategory === "cpu" || activeCategory === "memory") && selected.has("motherboard");
+  const filteringCompatibility = compatibleOnly && canFilterCompatibility;
   const listedParts = useMemo(() => {
     const terms = search.trim().toLocaleLowerCase("pl-PL").split(/\s+/).filter(Boolean);
     return catalog.filter((part) => {
       if (part.category !== activeCategory) return false;
+      if (filteringCompatibility && !isConfirmedCompatible(asDraftComponent(part), selectedForCompatibility)) return false;
       if (!terms.length) return true;
       const text = [part.name, part.manufacturer, part.description, part.socket, part.memoryType].join(" ").toLocaleLowerCase("pl-PL");
       return terms.every((term) => text.includes(term));
     });
-  }, [catalog, activeCategory, search]);
+  }, [catalog, activeCategory, search, filteringCompatibility, selectedForCompatibility]);
   const nextCategory = categories.find((category) => !selected.has(category));
   const canSuggestNextCategory = Boolean(lastAddedCategory && activeCategory === lastAddedCategory && selected.has(lastAddedCategory) && nextCategory);
   const selectedParts = useMemo(() => selectedForCompatibility.map((part) => ({
@@ -722,6 +728,7 @@ export default function Configurator() {
   };
 
   const resetSelection = () => {
+    setCompatibleOnly(false);
     setOwnEditor(null);
     setLastAddedCategory(null);
     setActiveCategory("cpu");
@@ -999,7 +1006,27 @@ export default function Configurator() {
           </div>
 
           <div className={styles.catalogPanel} id="parts-catalog">
-            <div className={styles.catalogHead}><div><p className={styles.eyebrow}>KATALOG CZĘŚCI</p><h3>{componentCategoryLabels[activeCategory]}</h3></div><label className={styles.search}><span>⌕</span><input type="search" maxLength={120} value={search} onChange={(event) => { setSearch(event.target.value); setResultLimit(resultsPerPage); }} placeholder="Szukaj modelu" aria-label="Szukaj części" /></label></div>
+            <div className={styles.catalogHead}>
+              <div><p className={styles.eyebrow}>KATALOG CZĘŚCI</p><h3>{componentCategoryLabels[activeCategory]}</h3></div>
+              <div className={styles.catalogTools}>
+                {canFilterCompatibility && (
+                  <button
+                    className={styles.compatibleFilter}
+                    type="button"
+                    aria-pressed={filteringCompatibility}
+                    title="Pokaż tylko modele z potwierdzoną zgodnością gniazda procesora lub typu pamięci RAM"
+                    onClick={() => { setCompatibleOnly(!compatibleOnly); setResultLimit(resultsPerPage); }}
+                  >
+                    <span aria-hidden="true">{filteringCompatibility ? "✓" : ""}</span>
+                    Tylko zgodne
+                  </button>
+                )}
+                <label className={styles.search}>
+                  <span aria-hidden="true">⌕</span>
+                  <input type="search" maxLength={120} value={search} onChange={(event) => { setSearch(event.target.value); setResultLimit(resultsPerPage); }} placeholder="Szukaj modelu" aria-label="Szukaj części" />
+                </label>
+              </div>
+            </div>
             <div className={`${styles.ownCatalogRow} ${activePart?.source === "own" ? styles.ownCatalogRowSelected : ""}`}>
               <span className={styles.ownCatalogIcon}><PartCategoryIcon category={activeVisualCategory} /></span>
               {ownEditor?.category === activeCategory ? <form ref={ownFormRef} className={styles.ownCatalogForm} aria-label={`Parametry własnej części: ${componentCategoryLabels[activeCategory]}`} onSubmit={submitOwnPart}>
@@ -1016,7 +1043,13 @@ export default function Configurator() {
               </>}
             </div>
             {canSuggestNextCategory && nextCategory && <div className={styles.nextPart}><span>Następny krok</span><button type="button" onClick={() => { activateCategory(nextCategory); focusCatalog(); }}>Dalej: {componentCategoryLabels[nextCategory]} <span aria-hidden="true">→</span></button></div>}
-            {loading ? <div className={styles.state}><span className={styles.spinner} /><strong>Pobieramy części z bazy</strong><span>Za chwilę pokażemy dostępne modele.</span></div> : catalogError ? <div className={styles.state}><span className={styles.stateIcon}>!</span><strong>Katalog jest chwilowo niedostępny</strong><span>{catalogError}</span><button type="button" className={styles.retry} onClick={() => void loadCatalog()}>Spróbuj ponownie ↗</button></div> : listedParts.length === 0 ? <div className={styles.state}><span className={styles.stateIcon}>⌕</span><strong>{catalog.length ? "Brak pasujących części" : "Baza nie zawiera jeszcze części"}</strong><span>{catalog.length ? "Zmień wyszukiwaną frazę albo wybierz inną kategorię." : "Gdy dodasz produkty do bazy, pojawią się tutaj."}</span></div> : <div key={activeCategory + ":" + search} className={styles.productList} role="region" aria-label="Wyniki katalogu części" tabIndex={0}>
+            {loading ? <div className={styles.state}><span className={styles.spinner} /><strong>Pobieramy części z bazy</strong><span>Za chwilę pokażemy dostępne modele.</span></div> : catalogError ? <div className={styles.state}><span className={styles.stateIcon}>!</span><strong>Katalog jest chwilowo niedostępny</strong><span>{catalogError}</span><button type="button" className={styles.retry} onClick={() => void loadCatalog()}>Spróbuj ponownie ↗</button></div> : filteringCompatibility && !listedParts.length ? (
+              <div className={styles.state} role="status">
+                <strong>Brak modeli z potwierdzoną zgodnością</strong>
+                <span>Filtr pomija też modele bez danych potrzebnych do porównania.</span>
+                <button type="button" className={styles.retry} onClick={() => setCompatibleOnly(false)}>Wyłącz filtr zgodności</button>
+              </div>
+            ) : listedParts.length === 0 ? <div className={styles.state}><span className={styles.stateIcon}>⌕</span><strong>{catalog.length ? "Brak pasujących części" : "Baza nie zawiera jeszcze części"}</strong><span>{catalog.length ? "Zmień wyszukiwaną frazę albo wybierz inną kategorię." : "Gdy dodasz produkty do bazy, pojawią się tutaj."}</span></div> : <div key={activeCategory + ":" + filteringCompatibility + ":" + search} className={styles.productList} role="region" aria-label="Wyniki katalogu części" tabIndex={0}>
               <div className={styles.resultInfo} role="status">Wyniki: {listedParts.length}</div>
               {listedParts.slice(0, resultLimit).map((part) => (
                 <CatalogProduct

@@ -316,6 +316,20 @@
 .categoryText small { font-size: 11px; }
 .categoryArrow { font-size: 16px; }
 .catalogHead h3 { font-size: 18px; }
+.catalogHead { flex-wrap: wrap; }
+.catalogTools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+.catalogTools .search { flex: 1 1 150px; width: 230px; min-width: 0; }
+.compatibleFilter { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); color: var(--navy-raised); font-size: 13px; font-weight: 650; cursor: pointer; }
+.compatibleFilter span { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--steel); border-radius: 4px; }
+.compatibleFilter:hover, .compatibleFilter[aria-pressed="true"] { border-color: var(--teal); background: var(--teal-wash); color: var(--teal-dark); }
+.compatibleFilter[aria-pressed="true"] span { background: var(--teal-dark); border-color: var(--teal-dark); color: var(--card); }
+@container (max-width: 565px) {
+  .catalogTools { width: 100%; }
+  .catalogTools .search { flex-basis: 130px; }
+}
+@container (max-width: 335px) {
+  .compatibleFilter { width: 100%; min-height: 44px; }
+}
 .search { height: 42px; }
 .search input { font-size: 14px; }
 .product { gap: 15px; padding: 17px 18px; }
