@@ -35,7 +35,7 @@ import {
 import { getCompatibilityChecks, getCompatibilityConflict, getConfigurationValidationError, isConfirmedCompatible, validateOwnPart } from "@/lib/compatibility";
 import styles from "./Configurator.module.css";
 
-const categories: ComponentCategory[] = ["cpu", "motherboard", "memory", "gpu", "storage", "psu", "case", "cooling"];
+const categories: ConfigurableCategory[] = ["cpu", "motherboard", "memory", "gpu", "storage", "psu", "case", "cooling"];
 const localDraftSavedNotice = "Zestaw zapisano lokalnie";
 const restoredGuestDraftNotice = "Przywrócono lokalny zestaw. Zapisz go na koncie po zalogowaniu.";
 const categoryIcons: Record<ComponentCategory, string> = {
@@ -55,6 +55,23 @@ const categoryDescriptions: Record<ConfigurableCategory, string> = {
   case: "Mieści i chroni podzespoły oraz pomaga utrzymać właściwy przepływ powietrza.",
   cooling: "Odprowadza ciepło z procesora, aby utrzymać jego stabilną temperaturę podczas pracy.",
 };
+
+function PartThumbnail({ category, decorative = false }: { category: ConfigurableCategory; decorative?: boolean }) {
+  return (
+    <>
+      <img
+        key={category}
+        className={styles.partThumbnail}
+        src={`/models/pc/thumbnails/${category}.webp`}
+        alt={decorative ? "" : `Poglądowy wygląd części: ${componentCategoryLabels[category]}`}
+        width={72}
+        height={72}
+        onError={(event) => { event.currentTarget.hidden = true; }}
+      />
+      <PartCategoryIcon category={category} className={styles.partFallback} />
+    </>
+  );
+}
 
 const asDraftComponent = (part: ConfiguratorCatalogComponent): ManualComponent => ({
   id: part.id,
@@ -431,13 +448,14 @@ export default function Configurator() {
                 ? "Zapis nie jest dostępny"
                 : "Niezapisany zestaw";
   const activePart = selected.get(activeCategory);
+  const pinnedPart = activePart && currentProduct(catalogIndex, activePart);
   const activeVisualCategory: ConfigurableCategory = activeCategory === "other" ? "cpu" : activeCategory;
   const selectedForCompatibility = useMemo(() => [...selected.values()], [selected]);
   const canFilterCompatibility = activeCategory === "motherboard"
     ? selected.has("cpu") || selected.has("memory")
     : (activeCategory === "cpu" || activeCategory === "memory") && selected.has("motherboard");
   const filteringCompatibility = compatibleOnly && canFilterCompatibility;
-  const listedParts = useMemo(() => {
+  const matchingParts = useMemo(() => {
     const terms = search.trim().toLocaleLowerCase("pl-PL").split(/\s+/).filter(Boolean);
     return catalog.filter((part) => {
       if (part.category !== activeCategory) return false;
@@ -447,6 +465,9 @@ export default function Configurator() {
       return terms.every((term) => text.includes(term));
     });
   }, [catalog, activeCategory, search, filteringCompatibility, selectedForCompatibility]);
+  const listedParts = useMemo(() => pinnedPart
+    ? matchingParts.filter((part) => part.id !== pinnedPart.id)
+    : matchingParts, [matchingParts, pinnedPart]);
   const nextCategory = categories.find((category) => !selected.has(category));
   const canSuggestNextCategory = Boolean(lastAddedCategory && activeCategory === lastAddedCategory && selected.has(lastAddedCategory) && nextCategory);
   const selectedParts = useMemo(() => selectedForCompatibility.map((part) => ({
@@ -464,12 +485,12 @@ export default function Configurator() {
     return part ? [{ category, name: part.source === "own" ? "Mam własną część" : part.name, manufacturer: part.source === "own" ? "" : part.manufacturer || "", source: part.source ?? "catalog" }] : [];
   }), [selected]);
   const checks = useMemo(() => getCompatibilityChecks(selectedParts), [selectedParts]);
-  const ownCount = [...selected.values()].filter((part) => part.source === "own" && categories.includes(part.category)).length;
+  const ownCount = selectedForCompatibility.filter((part) => part.source === "own" && part.category !== "other").length;
   const priceOf = (part: ManualComponent) => {
     const price = currentProduct(catalogIndex, part)?.price;
     return !loading && !catalogError && typeof price === "number" && Number.isFinite(price) && price >= 0 ? price : null;
   };
-  const prices = selectedForCompatibility.filter((part) => categories.includes(part.category)).map(priceOf)
+  const prices = selectedForCompatibility.filter((part) => part.category !== "other").map(priceOf)
     .filter((price) => price !== null);
   const total = prices.reduce((sum, price) => sum + price, 0);
   const representedCategories = categories.filter((category) => selected.has(category)).length;
@@ -967,16 +988,12 @@ export default function Configurator() {
             <section className={styles.studio} aria-label="Interaktywny podgląd komputera">
               <div className={styles.previewPane}><PcPreview selectedParts={previewParts} activeCategory={activeCategory} onSelectCategory={activateCategory} /></div>
               <details className={styles.partDetails}>
-                <summary className={styles.partToggle}>Szczegóły części · {componentCategoryLabels[activeCategory]}</summary>
+                <summary className={styles.partToggle}>
+                  <PartCategoryIcon category={activeVisualCategory} />
+                  Szczegóły części · {componentCategoryLabels[activeCategory]}
+                </summary>
                 <div className={styles.partBody}>
-                  <img
-                    className={styles.partThumbnail}
-                    src={`/models/pc/thumbnails/${activeVisualCategory}.webp`}
-                    alt={`Poglądowy wygląd części: ${componentCategoryLabels[activeVisualCategory]}`}
-                    width={72}
-                    height={72}
-                    loading="lazy"
-                  />
+                  <PartThumbnail category={activeVisualCategory} />
                   <div className={styles.partCopy} aria-live="polite">
                     {activePart && <strong>{activePart.source === "own" ? "Własna część" : activePart.name}</strong>}
                     <p>{[activePart?.socket, activePart?.memoryType].filter(Boolean).join(" · ") || categoryDescriptions[activeVisualCategory]}</p>
@@ -999,8 +1016,12 @@ export default function Configurator() {
           <div className={styles.categoryGrid} role="group" aria-label="Kategorie podzespołów">
             {categories.map((category) => {
               const part = selected.get(category);
+              const model = part?.source === "own" ? "Własna część" : part?.name.replace(/^(\S+(?:\s+\S+)?)\s+\1(?=\s)/i, "$1");
               return <button key={category} type="button" aria-pressed={activeCategory === category} aria-label={`${componentCategoryLabels[category]}${activeCategory === category ? ", aktualnie przeglądana" : ""}${part ? `, wybrano ${part.source === "own" ? "własną część" : part.name}` : ", nie wybrano"}`} className={`${styles.category} ${activeCategory === category ? styles.categoryActive : ""} ${part ? styles.categoryChosen : ""}`} onClick={() => activateCategory(category)}>
-                <span className={styles.categoryIcon}>{categoryIcons[category]}</span><span className={styles.categoryText}><strong>{componentCategoryLabels[category]}</strong><small>{part ? (part.source === "own" ? "Mam własną część" : part.name) : "Nie wybrano"}</small></span><span className={styles.categoryArrow}>{part ? "✓" : "＋"}</span>
+                <span className={styles.categoryIcon}><PartThumbnail category={category} decorative /></span>
+                <span className={styles.categoryLabel}>{componentCategoryLabels[category]}</span>
+                <span className={styles.categoryArrow} aria-hidden="true">{part ? "✓" : "＋"}</span>
+                <span className={styles.categoryModel} title={model}>{model || "Nie wybrano"}</span>
               </button>;
             })}
           </div>
@@ -1027,6 +1048,14 @@ export default function Configurator() {
                 </label>
               </div>
             </div>
+            {pinnedPart && (
+              <CatalogProduct
+                part={pinnedPart}
+                hasSelection
+                onChoose={choosePart}
+                onRemove={() => updateParts(draft.components.filter((item) => item.category !== activeCategory))}
+              />
+            )}
             <div className={`${styles.ownCatalogRow} ${activePart?.source === "own" ? styles.ownCatalogRowSelected : ""}`}>
               <span className={styles.ownCatalogIcon}><PartCategoryIcon category={activeVisualCategory} /></span>
               {ownEditor?.category === activeCategory ? <form ref={ownFormRef} className={styles.ownCatalogForm} aria-label={`Parametry własnej części: ${componentCategoryLabels[activeCategory]}`} onSubmit={submitOwnPart}>
@@ -1043,21 +1072,20 @@ export default function Configurator() {
               </>}
             </div>
             {canSuggestNextCategory && nextCategory && <div className={styles.nextPart}><span>Następny krok</span><button type="button" onClick={() => { activateCategory(nextCategory); focusCatalog(); }}>Dalej: {componentCategoryLabels[nextCategory]} <span aria-hidden="true">→</span></button></div>}
-            {loading ? <div className={styles.state}><span className={styles.spinner} /><strong>Pobieramy części z bazy</strong><span>Za chwilę pokażemy dostępne modele.</span></div> : catalogError ? <div className={styles.state}><span className={styles.stateIcon}>!</span><strong>Katalog jest chwilowo niedostępny</strong><span>{catalogError}</span><button type="button" className={styles.retry} onClick={() => void loadCatalog()}>Spróbuj ponownie ↗</button></div> : filteringCompatibility && !listedParts.length ? (
+            {loading ? <div className={styles.state}><span className={styles.spinner} /><strong>Pobieramy części z bazy</strong><span>Za chwilę pokażemy dostępne modele.</span></div> : catalogError ? <div className={styles.state}><span className={styles.stateIcon}>!</span><strong>Katalog jest chwilowo niedostępny</strong><span>{catalogError}</span><button type="button" className={styles.retry} onClick={() => void loadCatalog()}>Spróbuj ponownie ↗</button></div> : matchingParts.length && !listedParts.length ? (
+              <div className={styles.resultInfo} role="status">Wybrana część jest jedynym pasującym modelem.</div>
+            ) : filteringCompatibility && !listedParts.length ? (
               <div className={styles.state} role="status">
                 <strong>Brak modeli z potwierdzoną zgodnością</strong>
                 <span>Filtr pomija też modele bez danych potrzebnych do porównania.</span>
                 <button type="button" className={styles.retry} onClick={() => setCompatibleOnly(false)}>Wyłącz filtr zgodności</button>
               </div>
             ) : listedParts.length === 0 ? <div className={styles.state}><span className={styles.stateIcon}>⌕</span><strong>{catalog.length ? "Brak pasujących części" : "Baza nie zawiera jeszcze części"}</strong><span>{catalog.length ? "Zmień wyszukiwaną frazę albo wybierz inną kategorię." : "Gdy dodasz produkty do bazy, pojawią się tutaj."}</span></div> : <div key={activeCategory + ":" + filteringCompatibility + ":" + search} className={styles.productList} role="region" aria-label="Wyniki katalogu części" tabIndex={0}>
-              <div className={styles.resultInfo} role="status">Wyniki: {listedParts.length}</div>
+              <div className={styles.resultInfo} role="status">{pinnedPart ? "Pozostałe modele" : "Wyniki"}: {listedParts.length}</div>
               {listedParts.slice(0, resultLimit).map((part) => (
                 <CatalogProduct
                   key={part.id}
                   part={part}
-                  onRemove={activePart?.source !== "own" && activePart?.id === part.id
-                    ? () => updateParts(draft.components.filter((item) => item.category !== part.category))
-                    : undefined}
                   hasSelection={Boolean(activePart)}
                   disabledReason={getCompatibilityConflict(asDraftComponent(part), selectedForCompatibility)?.detail}
                   onChoose={choosePart}
