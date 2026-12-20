@@ -1,7 +1,9 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import PcPreview, { type PcPreviewPart } from "@/components/PcPreview";
+import dynamic from "next/dynamic";
+import type { PcPreviewPart } from "@/components/PcPreview";
+import { partThumbnail } from "@/lib/pc-part-style";
 import { comparableCatalogId } from "@/lib/configurator-catalog-fields";
 import PartCategoryIcon from "@/components/PartCategoryIcon";
 import { fetchCatalog, type ConfiguratorCatalogComponent } from "@/lib/catalog-client";
@@ -37,6 +39,7 @@ import {
 import { getCompatibilityChecks, getCompatibilityConflict, getConfigurationValidationError, isConfirmedCompatible, validateOwnPart } from "@/lib/compatibility";
 import styles from "./Configurator.module.css";
 
+const PcPreview = dynamic(() => import("@/components/PcPreview"), { ssr: false });
 const categories: ConfigurableCategory[] = ["cpu", "motherboard", "memory", "gpu", "storage", "psu", "case", "cooling"];
 const localDraftSavedNotice = "Zestaw zapisano lokalnie";
 const restoredGuestDraftNotice = "Przywrócono lokalny zestaw. Zapisz go na koncie po zalogowaniu.";
@@ -58,13 +61,14 @@ const categoryDescriptions: Record<ConfigurableCategory, string> = {
   cooling: "Odprowadza ciepło z procesora, aby utrzymać jego stabilną temperaturę podczas pracy.",
 };
 
-function PartThumbnail({ category, decorative = false }: { category: ConfigurableCategory; decorative?: boolean }) {
+function PartThumbnail({ category, part, decorative = false }: { category: ConfigurableCategory; part?: ManualComponent; decorative?: boolean }) {
+  const src = partThumbnail(category, part);
   return (
     <>
       <img
-        key={category}
+        key={src}
         className={styles.partThumbnail}
-        src={`/models/pc/thumbnails/${category}.webp`}
+        src={src}
         alt={decorative ? "" : `Poglądowy wygląd części: ${componentCategoryLabels[category]}`}
         width={72}
         height={72}
@@ -219,12 +223,16 @@ export default function Configurator() {
   const [ownEditor, setOwnEditor] = useState<OwnEditorState | null>(null);
   const [lastAddedCategory, setLastAddedCategory] = useState<ComponentCategory | null>(null);
   const previewRef = useRef<HTMLDetailsElement>(null);
-  const [previewExpanded, setPreviewExpanded] = useState(true);
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [previewMounted, setPreviewMounted] = useState(false);
   const savedLibraryRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     const mobile = window.matchMedia("(max-width: 760px)");
-    const syncPreview = () => setPreviewExpanded(!mobile.matches);
+    const syncPreview = () => {
+      setPreviewExpanded(!mobile.matches);
+      if (!mobile.matches) setPreviewMounted(true);
+    };
     syncPreview();
     mobile.addEventListener("change", syncPreview);
     return () => mobile.removeEventListener("change", syncPreview);
@@ -492,7 +500,7 @@ export default function Configurator() {
   })), [selectedForCompatibility]);
   const previewParts = useMemo<PcPreviewPart[]>(() => categories.flatMap((category) => {
     const part = selected.get(category);
-    return part ? [{ category, name: part.source === "own" ? "Mam własną część" : part.name, manufacturer: part.source === "own" ? "" : part.manufacturer || "", source: part.source ?? "catalog" }] : [];
+    return part ? [{ category, name: part.source === "own" ? "Mam własną część" : part.name, manufacturer: part.source === "own" ? "" : part.manufacturer || "", socket: part.socket, source: part.source ?? "catalog" }] : [];
   }), [selected]);
   const checks = useMemo(() => getCompatibilityChecks(selectedParts), [selectedParts]);
   const ownCount = selectedForCompatibility.filter((part) => part.source === "own" && part.category !== "other").length;
@@ -1012,17 +1020,20 @@ export default function Configurator() {
 
       <section className={styles.builder}>
         <div className={styles.previewColumn}>
-          <details ref={previewRef} className={styles.previewDisclosure} open={previewExpanded} onToggle={(event) => setPreviewExpanded(event.currentTarget.open)}>
+          <details ref={previewRef} className={styles.previewDisclosure} open={previewExpanded} onToggle={(event) => {
+            setPreviewExpanded(event.currentTarget.open);
+            if (event.currentTarget.open) setPreviewMounted(true);
+          }}>
             <summary className={styles.previewToggle}><span className={styles.previewToggleText}>Podgląd 3D · {representedCategories}/8 · {activePart?.name ?? componentCategoryLabels[activeCategory]}</span></summary>
             <section className={styles.studio} aria-label="Interaktywny podgląd komputera">
-              <div className={styles.previewPane}><PcPreview selectedParts={previewParts} activeCategory={activeCategory} onSelectCategory={activateCategory} /></div>
+              <div className={styles.previewPane}>{previewMounted && <PcPreview selectedParts={previewParts} activeCategory={activeCategory} onSelectCategory={activateCategory} />}</div>
               <details className={styles.partDetails}>
                 <summary className={styles.partToggle}>
                   <PartCategoryIcon category={activeVisualCategory} />
                   Szczegóły części · {componentCategoryLabels[activeCategory]}
                 </summary>
                 <div className={styles.partBody}>
-                  <PartThumbnail category={activeVisualCategory} />
+                  <PartThumbnail category={activeVisualCategory} part={activePart} />
                   <div className={styles.partCopy} aria-live="polite">
                     {activePart && <strong>{activePart.source === "own" ? "Własna część" : activePart.name}</strong>}
                     <p>{[activePart?.socket, activePart?.memoryType].filter(Boolean).join(" · ") || categoryDescriptions[activeVisualCategory]}</p>
@@ -1047,7 +1058,7 @@ export default function Configurator() {
               const part = selected.get(category);
               const model = part?.source === "own" ? "Własna część" : part?.name.replace(/^(\S+(?:\s+\S+)?)\s+\1(?=\s)/i, "$1");
               return <button key={category} type="button" aria-pressed={activeCategory === category} aria-label={`${componentCategoryLabels[category]}${activeCategory === category ? ", aktualnie przeglądana" : ""}${part ? `, wybrano ${part.source === "own" ? "własną część" : part.name}` : ", nie wybrano"}`} className={`${styles.category} ${activeCategory === category ? styles.categoryActive : ""} ${part ? styles.categoryChosen : ""}`} onClick={() => activateCategory(category)}>
-                <span className={styles.categoryIcon}><PartThumbnail category={category} decorative /></span>
+                <span className={styles.categoryIcon}><PartThumbnail category={category} part={part} decorative /></span>
                 <span className={styles.categoryLabel}>{componentCategoryLabels[category]}</span>
                 <span className={styles.categoryArrow} aria-hidden="true">{part ? "✓" : "＋"}</span>
                 <span className={styles.categoryModel} title={model}>{model || "Nie wybrano"}</span>

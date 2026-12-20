@@ -16,6 +16,9 @@ import {
   type PcMechanicalPose,
 } from "@/lib/pc-mechanical-layout";
 import { batchPcPreviewMeshes } from "@/lib/pc-preview-batching";
+import { createPcCables } from "@/lib/pc-preview-cables";
+import { createPcVariants } from "@/lib/pc-preview-variants";
+import type { PcStyles } from "@/lib/pc-part-style";
 
 export type PcPreviewTransform = PcMechanicalPose;
 
@@ -61,6 +64,7 @@ export type PcPreviewSceneOptions = {
   layoutTarget: () => number;
   isAutoFraming: () => boolean;
   selectedCategories: () => ComponentCategory[];
+  variants: () => PcStyles;
   activeCategory: () => ComponentCategory;
   fullPreview: () => boolean;
   isManualCamera: () => boolean;
@@ -242,6 +246,11 @@ function markMaterials(
           const hasEmissive = physical.emissive instanceof THREE.Color;
           const materialName = `${object.name} ${material.name}`;
           const materialIsGlass = isGlass || (category === "case" && glassSurfaceHints.test(material.name));
+          if (category === "case" && hasEmissive && /RGB.fan.ring/i.test(material.name)) {
+            physical.emissiveMap = null;
+            physical.emissive.set(0x19cdc9);
+            physical.emissiveIntensity = 1.65;
+          }
           if (materialIsGlass) object.userData.raycastIgnored = true;
           if (category === "memory" && /ram-stick_body/i.test(object.name) && physical.color instanceof THREE.Color) {
             physical.color.multiply(new THREE.Color(0.5, 0.57, 0.6));
@@ -302,7 +311,7 @@ function markMaterials(
             isGlass: materialIsGlass,
           };
           if (materialIsGlass) {
-            state.opacity = Math.min(state.opacity, 0.24);
+            state.opacity = Math.min(state.opacity, 0.11);
             state.transparent = true;
             state.depthWrite = false;
             if (material.side !== THREE.DoubleSide) {
@@ -400,7 +409,8 @@ export async function createPcPreviewScene(
     await waitForPreviewVisibility(host, options.signal);
     viewportWidth = Math.max(1, host.clientWidth);
     viewportHeight = Math.max(1, host.clientHeight);
-    const isMobileQuality = window.matchMedia("(max-width: 760px), (pointer: coarse)").matches;
+    const mobileViewportQuery = window.matchMedia("(max-width: 760px)");
+    const isMobileQuality = mobileViewportQuery.matches || window.matchMedia("(pointer: coarse)").matches;
     try {
       renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !isMobileQuality, powerPreference: "high-performance" });
     } catch {
@@ -454,9 +464,9 @@ export async function createPcPreviewScene(
     const rim = new THREE.DirectionalLight(0xb5c4d1, isMobileQuality ? 0.24 : 0.32);
     rim.position.set(-3, 2.2, -3.2);
     scene.add(rim);
-    const warm = new THREE.PointLight(0xe6b77d, isMobileQuality ? 0.45 : 0.55, 2.5, 2);
-    warm.position.set(-0.27, 0.2, 0.42);
-    scene.add(warm);
+    const fill = new THREE.PointLight(0xd0eeff, isMobileQuality ? 0.21 : 0.24, 2.5, 2);
+    fill.position.set(-0.27, 0.2, 0.42);
+    scene.add(fill);
 
     if (!isMobileQuality) {
       pmrem = new THREE.PMREMGenerator(renderer);
@@ -483,6 +493,23 @@ export async function createPcPreviewScene(
       material.depthWrite = false;
     }
     scene.add(stageGrid);
+
+    // A soft contact shadow grounds the chassis without a shadow-map pass.
+    const shadowCanvas = document.createElement("canvas");
+    shadowCanvas.width = shadowCanvas.height = 96;
+    const ctx = shadowCanvas.getContext("2d")!;
+    const gradient = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+    gradient.addColorStop(0, "rgba(0,0,0,0.9)");
+    gradient.addColorStop(0.52, "rgba(0,0,0,0.65)");
+    gradient.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 96, 96);
+    const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.45), new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false,
+    }));
+    contact.rotation.x = -Math.PI / 2;
+    contact.position.y = -0.248;
+    scene.add(contact);
 
     const sceneRoot = new THREE.Group();
     scene.add(sceneRoot);
@@ -552,10 +579,15 @@ export async function createPcPreviewScene(
       key.castShadow = false;
       floor.receiveShadow = false;
     }
-    const setCategoryBatched = batchPcPreviewMeshes(groups, [
+    batchPcPreviewMeshes(groups, [
       mechanicalPlan.panel.object,
       ...(gpuSlotCoverRow ? [gpuSlotCoverRow] : []),
     ]);
+    // Ghosts use the same static batches. At low opacity the extra back-face
+    // pass of double-sided materials adds overdraw without useful detail.
+    for (const category of categories) {
+      for (const material of materials.get(category)!.keys()) material.forceSinglePass = true;
+    }
     const geometry = new Map<PcModelCategory, PcPreviewGeometry>();
     const gridPoses = new Map<PcModelCategory, PcMechanicalPose>();
     for (const category of categories) {
@@ -582,6 +614,9 @@ export async function createPcPreviewScene(
       });
     }
 
+    const setVariants = createPcVariants(groups);
+    let appliedStyles: PcStyles | undefined;
+    let cables: THREE.Group | undefined;
     const gridColumnsForViewport = (width: number, height: number) => {
       const aspect = width / Math.max(1, height);
       return aspect >= 1.25 ? 4 : aspect >= 0.8 ? 3 : 2;
@@ -625,20 +660,22 @@ export async function createPcPreviewScene(
     const raycaster = new THREE.Raycaster();
     raycaster.params.Line = { threshold: 0.01 };
     const pointer = new THREE.Vector2();
-    const raycastRoots = [...groups.values()];
+    const pickable: THREE.Mesh[] = [];
+    const updatePickable = () => {
+      pickable.length = 0;
+      for (const group of groups.values()) group.traverseVisible((object) => {
+        if (!(object instanceof THREE.Mesh) || !object.userData.category) return;
+        for (let node: THREE.Object3D | null = object; node && node !== sceneRoot; node = node.parent) {
+          if (node.userData.raycastIgnored) return;
+        }
+        pickable.push(object);
+      });
+    };
     const findCategoryAt = (clientX: number, clientY: number) => {
       const rect = renderer!.domElement.getBoundingClientRect();
       pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(raycastRoots, true);
-      return hits.find((hit) => {
-        let current: THREE.Object3D | null = hit.object;
-        while (current && current !== sceneRoot) {
-          if (current.userData.raycastIgnored) return false;
-          current = current.parent;
-        }
-        return !!hit.object.userData.category;
-      })?.object.userData.category as ComponentCategory | undefined;
+      return raycaster.intersectObjects(pickable, false)[0]?.object.userData.category as ComponentCategory | undefined;
     };
     let hoverPending = false;
     let hoverX = 0;
@@ -737,8 +774,6 @@ export async function createPcPreviewScene(
     const directionBlend = new THREE.Quaternion();
     const directionRotation = new THREE.Quaternion();
     const framingFocus = new THREE.Vector3();
-    const previousCameraPosition = new THREE.Vector3();
-    const previousOrbitTarget = new THREE.Vector3();
     const boundsByCategory = new Map<PcModelCategory, THREE.Box3>(categories.map((category) => [category, new THREE.Box3()]));
     const cameraClipPoint = new THREE.Vector3();
     const cameraClipDirection = new THREE.Vector3();
@@ -752,7 +787,7 @@ export async function createPcPreviewScene(
       const halfHorizontalFov = Math.atan(Math.tan(halfVerticalFov) * camera.aspect);
       const labelProgress = smoothStep((normalized - 0.75) / 0.1);
       const inGrid = labelProgress > 0;
-      const mobileViewport = window.matchMedia("(max-width: 760px)").matches;
+      const mobileViewport = mobileViewportQuery.matches;
       const maxLabelHeight = inGrid && !mobileViewport ? Math.max(0, ...categories.map((category) => options.labelForCategory(category)?.getBoundingClientRect().height ?? 0)) : 0;
       const safeTop = mobileViewport ? 48 : 64 + 30 * labelProgress;
       const safeBottom = mobileViewport ? 5 : 12 + maxLabelHeight * 0.58 * labelProgress;
@@ -806,7 +841,7 @@ export async function createPcPreviewScene(
     const autoFrameDirection = initialDirection.clone();
     let frameCallback: FrameRequestCallback = () => {};
     requestRender = () => {
-      if (animationFrameId !== null || !isInViewport || document.visibilityState === "hidden" || isDisposed) return;
+      if (animationFrameId !== null || !isInViewport || document.visibilityState === "hidden" || isDisposed || options.layoutTarget() >= 95) return;
       animationFrameId = requestAnimationFrame(frameCallback);
     };
     orbitChangeHandler = () => {
@@ -866,7 +901,6 @@ export async function createPcPreviewScene(
         if (!visibilityChanged && !highlightChanged) continue;
 
         appearanceChanged = true;
-        if (visibilityChanged) setCategoryBatched(category, visible);
         for (const [material, state] of materials.get(category)!) {
           if (visibilityChanged) {
             const opacity = visible ? state.opacity : Math.min(state.opacity, 0.05);
@@ -895,7 +929,25 @@ export async function createPcPreviewScene(
         appliedVisibility.set(category, visible);
         appliedHighlight.set(category, highlighted);
       }
-      if (appearanceChanged) requestRender();
+      const styles = options.variants();
+      if (styles.cpu !== appliedStyles?.cpu || styles.gpu !== appliedStyles?.gpu) {
+        setVariants(styles.cpu, styles.gpu);
+        appliedStyles = styles;
+        appearanceChanged = true;
+      }
+      if (appearanceChanged) {
+        contact.visible = !!appliedVisibility.get("case") && currentProgress < 20;
+        if (!cables && appliedVisibility.get("psu") && (gpuVisible || appliedVisibility.get("motherboard"))) {
+          cables = createPcCables();
+          sceneRoot.add(cables);
+        }
+        if (cables) {
+          cables.visible = currentProgress <= 12 && !!appliedVisibility.get("psu");
+          for (const circuit of cables.children) circuit.visible = !!appliedVisibility.get(circuit.name as PcModelCategory);
+        }
+        updatePickable();
+        requestRender();
+      }
     };
     const runtime: PcPreviewRuntime = {
       renderer,
@@ -918,7 +970,7 @@ export async function createPcPreviewScene(
     };
     frameCallback = (time) => {
       animationFrameId = null;
-      if (isDisposed) return;
+      if (isDisposed || options.layoutTarget() >= 95) return;
       renderingFrame = true;
       const cameraChanged = orbitChangePending;
       orbitChangePending = false;
@@ -963,6 +1015,9 @@ export async function createPcPreviewScene(
           }
         }
         applyPcMechanicalLayout(groups, mechanicalPlan, gridPoses, normalized);
+        contact.visible = !!appliedVisibility.get("case") && normalized < 0.2;
+        contact.material.opacity = 1 - smoothStep((normalized - 0.12) / 0.08);
+        if (cables) cables.visible = normalized <= 0.12 && !!appliedVisibility.get("psu");
         const floorOpacity = 0.45 * (1 - smoothStep((gridProgress - 0.68) / 0.32));
         floorMaterial.opacity = floorOpacity;
         for (const material of stageGridMaterials) material.opacity = 0.16 * (floorOpacity / 0.45);
@@ -1053,7 +1108,7 @@ export async function createPcPreviewScene(
       );
 
       const shouldUpdateLabels = layoutUpdateNeeded || cameraChanged || options.isAutoFraming() || resizeFitPending || !labelPositionsInitialized;
-      if (shouldUpdateLabels) {
+      if (shouldUpdateLabels && !mobileViewportQuery.matches) {
         const revealLabels = smoothStep(gridProgress / 0.65);
         if (revealLabels < 0.01) {
           if (labelPositionsInitialized) {
@@ -1096,11 +1151,15 @@ export async function createPcPreviewScene(
           // Give the active category priority when there is limited free space.
           const active = options.activeCategory();
           const labelOrder = [...categories].sort((a, b) => Number(b === active) - Number(a === active));
-          for (const category of labelOrder) {
+          // Measure all captions before moving any, avoiding synchronous layout per label.
+          const captions = labelOrder.map((category) => {
             const label = options.labelForCategory(category);
-            if (!label) continue;
+            return { category, label, size: label?.getBoundingClientRect() };
+          });
+          for (const { category, label, size } of captions) {
+            if (!label || !size) continue;
             const model = modelRects.get(category);
-            const { width: labelWidth, height: labelHeight } = label.getBoundingClientRect();
+            const { width: labelWidth, height: labelHeight } = size;
             if (!model || !labelWidth || !labelHeight) continue;
             const center = THREE.MathUtils.clamp((model.left + model.right) / 2, labelWidth / 2 + 4, width - labelWidth / 2 - 4);
             const positions = [model.bottom + 5, model.top - labelHeight - 5];

@@ -2,19 +2,6 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { PcModelCategory } from "@/lib/pc-model-assets";
 
-type BatchEntry = {
-  source: THREE.Mesh;
-  visible: boolean;
-  hadRaycastIgnored: boolean;
-  raycastIgnored: unknown;
-};
-
-type GeometryBatch = {
-  mesh: THREE.Mesh;
-  sources: BatchEntry[];
-  raycastIgnored: boolean;
-};
-
 type MeshCandidate = {
   mesh: THREE.Mesh;
   material: THREE.Material;
@@ -177,16 +164,10 @@ function candidateFor(
   };
 }
 
-function restoreSource(entry: BatchEntry): void {
-  entry.source.visible = entry.visible;
-  if (entry.hadRaycastIgnored) entry.source.userData.raycastIgnored = entry.raycastIgnored;
-  else delete entry.source.userData.raycastIgnored;
-}
-
-function makeBatch(category: PcModelCategory, group: THREE.Group, candidates: MeshCandidate[]): GeometryBatch | null {
-  if (candidates.length < 2) return null;
+function makeBatch(category: PcModelCategory, group: THREE.Group, candidates: MeshCandidate[]): void {
+  if (candidates.length < 2) return;
   const mirrored = candidates[0].mirrored;
-  if (candidates.some((candidate) => candidate.mirrored !== mirrored)) return null;
+  if (candidates.some((candidate) => candidate.mirrored !== mirrored)) return;
 
   const geometryTransform = mirrored ? reflectionY : identity;
   const inverseTransform = mirrored ? reflectionY : identity;
@@ -199,7 +180,7 @@ function makeBatch(category: PcModelCategory, group: THREE.Group, candidates: Me
       ));
     }
     merged = mergeGeometries(transformed, false);
-    if (!merged) return null;
+    if (!merged) return;
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
 
@@ -216,37 +197,20 @@ function makeBatch(category: PcModelCategory, group: THREE.Group, candidates: Me
     batched.receiveShadow = first.receiveShadow;
     batched.frustumCulled = first.frustumCulled;
     batched.layers.mask = first.layers.mask;
-    batched.visible = false;
     group.add(batched);
-
-    return {
-      mesh: batched,
-      raycastIgnored: Boolean(first.userData.raycastIgnored),
-      sources: candidates.map(({ mesh }) => ({
-        source: mesh,
-        visible: mesh.visible,
-        hadRaycastIgnored: Object.prototype.hasOwnProperty.call(mesh.userData, "raycastIgnored"),
-        raycastIgnored: mesh.userData.raycastIgnored,
-      })),
-    };
+    for (const { mesh } of candidates) mesh.visible = false;
   } catch {
     merged?.dispose();
-    return null;
   } finally {
     for (const geometry of transformed) geometry.dispose();
   }
 }
 
-/**
- * Build opt-in opaque mesh batches once, after category transforms are settled.
- * Source meshes stay in the scene so ghosted and excluded parts render normally.
- */
+/** Keep one batch per compatible material in both solid and translucent views. */
 export function batchPcPreviewMeshes(
   groups: ReadonlyMap<PcModelCategory, THREE.Group>,
   excludedRoots: readonly THREE.Object3D[],
-): (category: PcModelCategory, enabled: boolean) => void {
-  const batchesByCategory = new Map<PcModelCategory, GeometryBatch[]>();
-
+): void {
   for (const [category, group] of groups) {
     group.updateWorldMatrix(true, true);
     const inverseGroupWorld = group.matrixWorld.clone().invert();
@@ -262,25 +226,8 @@ export function batchPcPreviewMeshes(
       else bySignature.set(candidate.signature, [candidate]);
     });
 
-    const batches: GeometryBatch[] = [];
     for (const bySignature of candidatesByMaterial.values()) {
-      for (const candidates of bySignature.values()) {
-        const batch = makeBatch(category, group, candidates);
-        if (batch) batches.push(batch);
-      }
+      for (const candidates of bySignature.values()) makeBatch(category, group, candidates);
     }
-    if (batches.length) batchesByCategory.set(category, batches);
   }
-
-  return (category, enabled) => {
-    for (const batch of batchesByCategory.get(category) ?? []) {
-      batch.mesh.visible = enabled;
-      batch.mesh.userData.raycastIgnored = !enabled || batch.raycastIgnored;
-      for (const source of batch.sources) {
-        source.source.visible = enabled ? false : source.visible;
-        if (enabled) source.source.userData.raycastIgnored = true;
-        else restoreSource(source);
-      }
-    }
-  };
 }

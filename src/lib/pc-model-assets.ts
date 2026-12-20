@@ -154,6 +154,16 @@ const addFrontFanGrille = (root: THREE.Group): void => {
 
   const frontPanel = panel;
   if (!frontPanel?.parent || fanFrames.length === 0) return;
+  // The source diffusers face the interior. Seat them inside the front mesh
+  // apertures so the fan rims are also visible from the outside.
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !/front_fan_\d+_rgb_ring/i.test(object.name)) return;
+    const geometry = object.geometry;
+    geometry.computeBoundingBox();
+    const center = geometry.boundingBox!.getCenter(new THREE.Vector3());
+    object.scale.set(0.94, 0.94, 1);
+    object.position.set(center.x * 0.06, center.y * 0.06, 0.0311);
+  });
   const frontPanelMaterial = frontPanel.material;
   if (Array.isArray(frontPanelMaterial)) return;
   root.updateMatrixWorld(true);
@@ -188,6 +198,7 @@ const addFrontFanGrille = (root: THREE.Group): void => {
   });
   const perforated = new THREE.MeshStandardMaterial({
     name: "Front fan perforated steel",
+    opacity: 0.7,
     color: 0x171b1e,
     metalness: 0.24,
     roughness: 0.84,

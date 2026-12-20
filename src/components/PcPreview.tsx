@@ -5,11 +5,13 @@ import * as THREE from "three";
 import { componentCategoryLabels, type ComponentCategory } from "@/lib/drafts";
 import { createPcPreviewScene, PcPreviewSceneError, type PcPreviewRuntime } from "@/lib/pc-preview-scene";
 import styles from "./PcPreview.module.css";
+import { cpuStyle, gpuStyle, partThumbnail } from "@/lib/pc-part-style";
 
 export type PcPreviewPart = {
   category: ComponentCategory;
   name: string;
   manufacturer: string;
+  socket?: string;
   source: "catalog" | "own";
 };
 
@@ -50,6 +52,11 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
   const mountRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<PcPreviewRuntime | null>(null);
   const selectedRef = useRef(selectedCategories);
+  const variants = useMemo(() => ({
+    cpu: cpuStyle(selectedByCategory.get("cpu")),
+    gpu: gpuStyle(selectedByCategory.get("gpu")),
+  }), [selectedByCategory]);
+  const variantsRef = useRef(variants);
   const activeRef = useRef(activeCategory);
   const callbackRef = useRef(onSelectCategory);
   const layoutTargetRef = useRef(0);
@@ -64,6 +71,7 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
   const [loadError, setLoadError] = useState<"webgl" | "context-lost" | "assets" | null>(null);
 
   useEffect(() => { selectedRef.current = selectedCategories; }, [selectedCategories]);
+  useEffect(() => { variantsRef.current = variants; }, [variants]);
   useEffect(() => { activeRef.current = activeCategory; }, [activeCategory]);
   useEffect(() => { callbackRef.current = onSelectCategory; }, [onSelectCategory]);
   useEffect(() => { fullPreviewRef.current = fullPreview; }, [fullPreview]);
@@ -93,6 +101,7 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
       layoutTarget: () => layoutTargetRef.current,
       isAutoFraming: () => autoFramingRef.current,
       selectedCategories: () => selectedRef.current,
+      variants: () => variantsRef.current,
       activeCategory: () => activeRef.current,
       fullPreview: () => fullPreviewRef.current,
       isManualCamera: () => manualCameraRef.current,
@@ -126,7 +135,7 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
 
   useEffect(() => {
     runtimeRef.current?.applyAppearance(selectedCategories, activeCategory, fullPreview);
-  }, [selectedCategories, activeCategory, fullPreview]);
+  }, [selectedCategories, activeCategory, fullPreview, variants]);
 
   const setLayout = (value: number) => {
     const next = THREE.MathUtils.clamp(Math.round(value), 0, 100);
@@ -234,7 +243,7 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
                   title={productName}
                   onClick={() => onSelectCategory(category)}
                 >
-                  <img src={`/models/pc/thumbnails/${category}.webp`} alt="" />
+                  <img src={partThumbnail(category, part)} alt="" />
                   <span className={styles.compactCaption}>
                     <span className={styles.compactCategory}>{compactLabels[category]}</span>
                     <span className={styles.compactName}>{productName}</span>
