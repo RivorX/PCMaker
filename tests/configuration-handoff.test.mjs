@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import {
   clearGuestConfigurationDraft,
   clearConfigurationHandoff,
+  consumeConfigurationHandoff,
   CONFIGURATION_HANDOFF_KEY,
   GUEST_CONFIGURATION_DRAFT_KEY,
   hasGuestConfigurationDraft,
+  prepareConfigurationHandoff,
   readGuestConfigurationDraft,
   readConfigurationHandoff,
   writeGuestConfigurationDraft,
@@ -57,6 +59,57 @@ test("stores and restores one pending draft from the provided session storage", 
 
   clearConfigurationHandoff(storage);
   assert.equal(readConfigurationHandoff(storage), null);
+});
+
+test("sign-in from a new empty build preserves the saved guest draft and drops a stale handoff", () => {
+  const session = new MemoryStorage();
+  const local = new MemoryStorage();
+  writeGuestConfigurationDraft(local, draft);
+  const saved = readGuestConfigurationDraft(local);
+  writeConfigurationHandoff(session, { ...draft, title: "Poprzedni" });
+  assert.equal(prepareConfigurationHandoff(session, local, null), true);
+  assert.equal(readConfigurationHandoff(session), null);
+  assert.equal(readGuestConfigurationDraft(local).raw, saved.raw);
+});
+
+test("sign-in carries this tab's edits without replacing a different guest save", () => {
+  const session = new MemoryStorage();
+  const local = new MemoryStorage();
+  const edited = { ...draft, title: "Edytowany" };
+  writeGuestConfigurationDraft(local, draft);
+  assert.equal(prepareConfigurationHandoff(session, local, edited), true);
+  assert.equal(readConfigurationHandoff(session).draft.title, edited.title);
+  const restored = consumeConfigurationHandoff(session, local, readConfigurationHandoff(session));
+  assert.equal(restored.draft.title, edited.title);
+  assert.equal(restored.hasLocalDraft, true);
+  assert.equal(readConfigurationHandoff(session), null);
+  assert.equal(readGuestConfigurationDraft(local).draft.title, draft.title);
+  assert.equal(prepareConfigurationHandoff(null, local, edited), false);
+  assert.equal(readGuestConfigurationDraft(local).draft.title, draft.title);
+  assert.equal(prepareConfigurationHandoff(null, local, draft), true);
+});
+
+test("returning from sign-in removes only the matching local copy from before login", () => {
+  const session = new MemoryStorage();
+  const local = new MemoryStorage();
+  assert.equal(prepareConfigurationHandoff(session, local, draft), true);
+  const handoff = readConfigurationHandoff(session);
+  assert.equal(consumeConfigurationHandoff(session, local, handoff).hasLocalDraft, false);
+  assert.equal(readGuestConfigurationDraft(local), null);
+
+  assert.equal(prepareConfigurationHandoff(session, local, draft), true);
+  const earlier = readConfigurationHandoff(session);
+  earlier.savedAt = readGuestConfigurationDraft(local).savedAt - 1;
+  assert.equal(consumeConfigurationHandoff(session, local, earlier).hasLocalDraft, true);
+  assert.equal(readGuestConfigurationDraft(local).draft.title, draft.title);
+});
+
+test("sign-in works with either storage available and reports failure with neither", () => {
+  const local = new MemoryStorage();
+  assert.equal(prepareConfigurationHandoff(null, local, draft), true);
+  assert.equal(readGuestConfigurationDraft(local).draft.title, draft.title);
+  assert.equal(prepareConfigurationHandoff(new MemoryStorage(), null, draft), true);
+  assert.equal(prepareConfigurationHandoff(null, null, draft), false);
 });
 
 test("ignores malformed and expired drafts", () => {

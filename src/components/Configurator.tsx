@@ -27,9 +27,11 @@ import {
 import {
   clearGuestConfigurationDraft,
   clearConfigurationHandoff,
+  consumeConfigurationHandoff,
   CONFIGURATION_HANDOFF_KEY,
   readGuestConfigurationDraft,
   readConfigurationHandoff,
+  prepareConfigurationHandoff,
   writeGuestConfigurationDraft,
 } from "@/lib/configuration-handoff";
 import { getCompatibilityChecks, getCompatibilityConflict, getConfigurationValidationError, isConfirmedCompatible, validateOwnPart } from "@/lib/compatibility";
@@ -146,10 +148,11 @@ const browserStorage = (): Storage | null => {
   }
 };
 
+const draftKey = (draft: ConfigurationDraft) => configurationContentKey(configurationSnapshot(draft));
+const emptyDraftKey = draftKey(emptyConfigurationDraft());
 const canRestoreStoredDraft = (current: ConfigurationDraft, stored: ConfigurationDraft): boolean => {
-  const currentKey = configurationContentKey(configurationSnapshot(current));
-  return currentKey === configurationContentKey(configurationSnapshot(emptyConfigurationDraft()))
-    || currentKey === configurationContentKey(configurationSnapshot(stored));
+  const currentKey = draftKey(current);
+  return currentKey === emptyDraftKey || currentKey === draftKey(stored);
 };
 
 const prepareDraftForSave = (source: ConfigurationDraft): ConfigurationDraft => ({
@@ -288,6 +291,7 @@ export default function Configurator() {
   const loadSavedConfigurations = useCallback(async () => {
     const requestId = ++libraryRequestIdRef.current;
     setLibraryAccess("loading");
+    setLibraryNotice(null);
     const restoreGuestSlot = (consume: boolean): boolean => {
       const storage = browserStorage();
       const guestSlot = storage ? readGuestConfigurationDraft(storage) : null;
@@ -385,29 +389,35 @@ export default function Configurator() {
       setSavedConfigurations(configurations);
       setLibraryAccess("ready");
 
-      const guestSlotRestored = restoreGuestSlot(true);
+      // The draft carried by this tab takes priority over another tab's local save.
       try {
         const storage = window.sessionStorage;
-        if (guestSlotRestored) {
-          if (storage.getItem(CONFIGURATION_HANDOFF_KEY) !== null) clearConfigurationHandoff(storage);
-        } else {
-          const handoff = readConfigurationHandoff(storage);
-          if (handoff && canRestoreStoredDraft(draftRef.current, handoff.draft)) {
-            setDraft(refreshDraft(handoff.draft, catalogIndexRef.current));
-            setActiveSavedId(null);
-            setBaseline(configurationSnapshot(emptyConfigurationDraft()));
-            setRestoredHandoff(true);
-            clearConfigurationHandoff(storage);
-          } else if (!handoff && storage.getItem(CONFIGURATION_HANDOFF_KEY) !== null) {
-            clearConfigurationHandoff(storage);
-          }
+        const handoff = readConfigurationHandoff(storage);
+        if (handoff) {
+          if (!canRestoreStoredDraft(draftRef.current, handoff.draft)) return;
+          const restored = consumeConfigurationHandoff(storage, browserStorage(), handoff);
+          setHasLocalGuestDraft(restored.hasLocalDraft);
+          setDraft(refreshDraft(restored.draft, catalogIndexRef.current));
+          setActiveSavedId(null);
+          setBaseline(configurationSnapshot(emptyConfigurationDraft()));
+          setRestoredHandoff(true);
+          return;
         }
+        if (storage.getItem(CONFIGURATION_HANDOFF_KEY) !== null) clearConfigurationHandoff(storage);
       } catch {
-        // The cloud library remains available when browser storage is disabled.
+        // Local drafts can still be available when session storage is disabled.
       }
+      restoreGuestSlot(true);
     } catch {
       if (requestId !== libraryRequestIdRef.current) return;
-      restoreGuestSlot(false);
+      // On retry, an older local draft must not block restoration of this tab's handoff.
+      let pending: ReturnType<typeof readConfigurationHandoff> = null;
+      try { pending = readConfigurationHandoff(window.sessionStorage); } catch { /* Storage is optional. */ }
+      if (pending && canRestoreStoredDraft(draftRef.current, pending.draft)) {
+        setDraft(refreshDraft(pending.draft, catalogIndexRef.current));
+      } else if (!pending) {
+        restoreGuestSlot(false);
+      }
       setLibraryAccess("error");
       setLibraryNotice("Nie udało się pobrać zestawów z Firebase. Bieżący konfigurator pozostaje otwarty.");
     }
@@ -625,7 +635,18 @@ export default function Configurator() {
   };
 
   const requestSignIn = () => {
-    if (!validateDraftBeforeSave() || !storeGuestDraft(prepareDraftForSave(draft))) return;
+    const next = draftKey(draft) === emptyDraftKey ? null : prepareDraftForSave(draft);
+    if (next && !validateDraftBeforeSave()) return;
+    let session: Storage | null = null;
+    try {
+      session = window.sessionStorage;
+    } catch {
+      // Access to sessionStorage itself can be blocked.
+    }
+    if (!prepareConfigurationHandoff(session, browserStorage(), next)) {
+      setLibraryNotice("Nie można przenieść zestawu do logowania. Zapisz szkic lokalnie lub włącz pamięć sesji w przeglądarce.");
+      return;
+    }
     window.location.assign("/?returnTo=%2Fkonfigurator");
   };
 
@@ -637,6 +658,7 @@ export default function Configurator() {
       if (!storeGuestDraft(localDraft)) return;
       setDraft((current) => configurationContentKey(configurationSnapshot(current)) === configurationContentKey(configurationSnapshot(draft)) ? localDraft : current);
       setBaseline(configurationSnapshot(localDraft));
+      setPendingTransition(null);
       setLibraryNotice(localDraftSavedNotice, true);
       return;
     }
@@ -667,7 +689,9 @@ export default function Configurator() {
     } else {
       const key = mode + ":" + configurationContentKey(configurationSnapshot(next));
       if (!createRequestRef.current || createRequestRef.current.key !== key) {
-        createRequestRef.current = { key, id: crypto.randomUUID() };
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          (byte) => byte.toString(16).padStart(2, "0")).join("");
+        createRequestRef.current = { key, id };
       }
       body.requestId = createRequestRef.current.id;
     }
@@ -703,6 +727,7 @@ export default function Configurator() {
       if (response.status === 404 && isUpdate) {
         setSavedConfigurations((current) => current.filter((item) => item.id !== activeSavedId));
         setActiveSavedId(null);
+        setBaseline(configurationSnapshot(emptyConfigurationDraft()));
         setLibraryNotice("Tego zapisu nie ma już na koncie. Możesz zapisać nowy zestaw.");
         return;
       }
@@ -734,6 +759,7 @@ export default function Configurator() {
       setDraft((current) => configurationContentKey(configurationSnapshot(current)) === snapshotKey ? savedDraft : current);
       setActiveSavedId(saved.id);
       setBaseline(configurationSnapshot(savedDraft));
+      setPendingTransition(null);
       setLibraryAccess("ready");
       setRestoredHandoff(false);
       setLibraryNotice(isUpdate ? "Zaktualizowano zestaw na koncie." : mode === "copy" ? "Zapisano kopię zestawu na koncie." : "Zapisano nowy zestaw na koncie.", true);
@@ -802,6 +828,7 @@ export default function Configurator() {
   };
 
   const closeSavedConfigurationDialog = () => {
+    if (deleteRequestRef.current) return;
     setSavedDialogError(null);
     setSavedConfigurationDialog(null);
   };
@@ -809,6 +836,7 @@ export default function Configurator() {
   const confirmDeleteSavedConfiguration = async (id: string): Promise<boolean> => {
     if (deleteRequestRef.current || saveRequestInFlightRef.current) return false;
     deleteRequestRef.current = true;
+    setPendingTransition(null);
     setDeleting(true);
     const requestGeneration = libraryRequestIdRef.current;
     setSavedDialogError(null);
@@ -816,6 +844,7 @@ export default function Configurator() {
       const response = await fetch("/api/v1/configurations/" + encodeURIComponent(id), {
         method: "DELETE",
         cache: "no-store",
+        signal: AbortSignal.timeout(30000),
       });
       if (requestGeneration !== libraryRequestIdRef.current) return false;
       if (response.status === 401) {
@@ -961,8 +990,8 @@ export default function Configurator() {
         </div>}
         {libraryAccess === "account-required" && <p className={styles.libraryWarning} role="status">Ta sesja nie jest powiązana z kontem klienta. Wyloguj się i zaloguj na konto użytkownika, aby zapisywać zestawy.</p>}
         {libraryAccess === "error" && <p className={styles.libraryError} role="alert">Nie udało się pobrać zestawów z Firebase. <button type="button" onClick={() => { void loadSavedConfigurations(); }}>Spróbuj ponownie</button></p>}
-        {restoredHandoff && libraryAccess !== "guest" && <p className={styles.librarySuccess} role="status">Przywróciłem szkic sprzed logowania. {hasLocalGuestDraft ? "Nowszy szkic zapisany w innej karcie pozostał w przeglądarce." : ""}Gdy będziesz gotowy, użyj przycisku „{primarySaveLabel}”, aby zapisać go na koncie.</p>}
-        {hasLocalGuestDraft && libraryAccess === "ready" && !restoredHandoff && <p className={styles.libraryWarning} role="status">Pozostał lokalny szkic z innej karty; bieżący zestaw jest nadal otwarty i niczego nie usunąłem.</p>}
+        {restoredHandoff && libraryAccess === "ready" && <p className={styles.librarySuccess} role="status">Przywrócono szkic sprzed logowania. {hasLocalGuestDraft ? "Lokalny szkic pozostał w przeglądarce. " : ""}Użyj przycisku „{primarySaveLabel}”, aby zapisać zestaw na koncie.</p>}
+        {hasLocalGuestDraft && libraryAccess === "ready" && !restoredHandoff && <p className={styles.libraryWarning} role="status">Lokalny szkic pozostał w przeglądarce. Bieżący zestaw jest nadal otwarty.</p>}
         {pendingTransition && <div className={styles.discardConfirm} role="alert"><span>Masz niezapisane zmiany. {pendingTransition.type === "new" ? "Rozpoczęcie nowego zestawu" : "Wczytanie innego zestawu"} je odrzuci.</span><div><button type="button" className={styles.discardAction} onClick={continuePendingTransition}>Odrzuć i kontynuuj</button><button type="button" onClick={() => setPendingTransition(null)}>Zostań przy tym zestawie</button></div></div>}
         {libraryAccess === "ready" && <div className={styles.savedConfigurationList} aria-label="Lista zapisanych konfiguracji">
           {sortedSavedConfigurations.length === 0 ? <div className={styles.emptySavedList}><span className={styles.emptySavedIcon} aria-hidden="true">＋</span><strong>Twoja kolekcja czeka na pierwszy zestaw</strong><span>Zapisz bieżący komputer, aby wrócić do niego później.</span></div> : sortedSavedConfigurations.map((saved) => <article className={`${styles.savedConfiguration} ${saved.id === activeSavedId ? styles.savedConfigurationActive : ""}`} key={saved.id}>
@@ -1160,7 +1189,7 @@ export default function Configurator() {
               <h2 id="saved-dialog-title">{savedConfigurationDialog.type === "details" ? savedConfigurationDialog.saved.title : "Usunąć zapisany zestaw?"}</h2>
               {savedConfigurationDialog.type === "details" && <p>{categories.filter((category) => savedConfigurationDialog.saved.components.some((part) => part.category === category)).length} z 8 kategorii uzupełnionych</p>}
             </div>
-            <button type="button" className={styles.savedDialogClose} aria-label="Zamknij okno" onClick={closeSavedConfigurationDialog}>×</button>
+            <button type="button" className={styles.savedDialogClose} disabled={deleting} aria-label="Zamknij okno" onClick={closeSavedConfigurationDialog}>×</button>
           </header>
           {savedConfigurationDialog.type === "details" ? <>
             <div className={styles.savedDialogBody}>
@@ -1191,7 +1220,7 @@ export default function Configurator() {
               <p className={styles.savedDeleteDialogCopy}>Usuniemy ten zapis z biblioteki. Bieżący zestaw w edytorze pozostanie bez zmian.</p>
             </div>
             <footer className={styles.savedDialogFooter}>
-              <button type="button" className={styles.savedDialogNeutral} onClick={closeSavedConfigurationDialog}>Anuluj</button>
+              <button type="button" className={styles.savedDialogNeutral} disabled={deleting} onClick={closeSavedConfigurationDialog}>Anuluj</button>
               <button type="button" className={styles.savedDialogDeleteAction} disabled={deleting || saving} onClick={() => { void confirmDeleteSavedConfiguration(savedConfigurationDialog.saved.id).then((deleted) => { if (deleted) closeSavedConfigurationDialog(); }); }}>{deleting ? "Usuwanie…" : "Usuń zestaw"}</button>
             </footer>
           </>}

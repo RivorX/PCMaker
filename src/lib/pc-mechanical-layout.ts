@@ -740,7 +740,10 @@ export function applyPcMechanicalLayout(
   } else {
     from = plan.extracted;
     to = gridPoses;
-    amount = smooth((progress - 0.48) / 0.52);
+    // Separate the parts early, then ease into the inspection grid before
+    // the 2D cards take over at 95%.
+    const t = Math.min(1, (progress - 0.48) / 0.47);
+    amount = smooth(t * (2 - t));
   }
 
   for (const category of categories) {

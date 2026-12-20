@@ -21,6 +21,22 @@ type PcPreviewProps = {
 
 type SceneCategory = Exclude<ComponentCategory, "other">;
 const categories: SceneCategory[] = ["case", "motherboard", "cpu", "memory", "gpu", "storage", "psu", "cooling"];
+const compactLabels: Record<SceneCategory, string> = {
+  case: "Obudowa", motherboard: "Płyta", cpu: "Procesor", memory: "RAM",
+  gpu: "Grafika", storage: "Dysk", psu: "Zasilacz", cooling: "Chłodzenie",
+};
+function displayPartName(part: PcPreviewPart) {
+  if (part.source === "own") return "Własna część";
+  const name = part.name.trim();
+  const manufacturer = part.manufacturer.trim();
+  if (!manufacturer) return name;
+  const lowerName = name.toLocaleLowerCase("pl-PL");
+  const lowerManufacturer = manufacturer.toLocaleLowerCase("pl-PL");
+  if (lowerName.startsWith(`${lowerManufacturer} ${lowerManufacturer} `)) {
+    return name.slice(manufacturer.length + 1);
+  }
+  return lowerName.startsWith(lowerManufacturer) ? name : `${manufacturer} ${name}`;
+}
 const assembledDirection = () => new THREE.Vector3(4.55, 2.81, 5.2).normalize();
 const frontDirection = () => new THREE.Vector3(0, 0.03, 1).normalize();
 const smoothStep = (value: number) => {
@@ -114,6 +130,9 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
 
   const setLayout = (value: number) => {
     const next = THREE.MathUtils.clamp(Math.round(value), 0, 100);
+    if (manualCameraRef.current && !autoFramingRef.current && layoutTargetRef.current <= 75) {
+      runtimeRef.current?.rememberView();
+    }
     layoutTargetRef.current = next;
     autoFramingRef.current = true;
     setLayoutProgress(next);
@@ -129,13 +148,14 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
       ? new THREE.Vector3(0.08, 0.08, 1).normalize()
       : view === "side"
         ? new THREE.Vector3(1, 0.12, 0.16).normalize()
-        : assembledDirection().lerp(frontDirection(), smoothStep(layoutTargetRef.current / 28)).normalize();
+        : assembledDirection().lerp(frontDirection(), smoothStep((layoutTargetRef.current - 75) / 25)).normalize();
     const distance = view === "reset"
       ? runtime.nominalFitDistance
       : THREE.MathUtils.clamp(runtime.currentDistance, runtime.controls.minDistance, runtime.controls.maxDistance);
     runtime.camera.position.copy(runtime.focus).addScaledVector(direction, distance);
     runtime.controls.target.copy(runtime.focus);
     runtime.controls.update();
+    runtime.rememberView();
     runtime.currentDistance = runtime.camera.position.distanceTo(runtime.controls.target);
     const nextZoom = view === "reset"
       ? 1
@@ -193,18 +213,38 @@ function PcPreview({ selectedParts, activeCategory, onSelectCategory }: PcPrevie
         <div className={styles.gridLabels} aria-hidden="true">
           {categories.map((category) => {
             const part = selectedByCategory.get(category);
-            const productName = part?.source === "own"
-              ? "Mam własną"
-              : part
-              ? [part.manufacturer && !part.name.toLocaleLowerCase("pl-PL").startsWith(part.manufacturer.toLocaleLowerCase("pl-PL")) ? part.manufacturer : "", part.name].filter(Boolean).join(" ")
-              : "";
+            const productName = part ? displayPartName(part) : "";
             return <div key={category} ref={(element) => { if (element) labelsRef.current.set(category, element); else labelsRef.current.delete(category); }} data-part-label={category} className={`${styles.gridLabel} ${part ? styles.gridLabelSelected : ""}`} title={productName || componentCategoryLabels[category]}>
-              <span className={styles.gridLabelCategory}>{componentCategoryLabels[category]}</span>
-              {part ? <span className={styles.gridLabelProduct}>{productName}</span> : null}
+              <span className={styles.gridLabelCategory}>{compactLabels[category]}</span>
             </div>;
           })}
         </div>
         <div className={`${styles.interactionHint} ${layoutProgress > 5 ? styles.interactionHintHidden : ""}`}><span className={styles.dragGlyph}>↗</span><span>Przeciągnij, aby obrócić · kółko, aby przybliżyć</span></div>
+        {loadState === "ready" && layoutProgress >= 95 && (
+          <div className={styles.compactGrid} role="group" aria-label="Wybierz część komputera">
+            {categories.map((category) => {
+              const part = selectedByCategory.get(category);
+              const productName = part ? displayPartName(part) : "Nie wybrano";
+              return (
+                <button
+                  type="button"
+                  key={category}
+                  aria-pressed={activeCategory === category}
+                  aria-label={`${componentCategoryLabels[category]}, ${productName}`}
+                  title={productName}
+                  onClick={() => onSelectCategory(category)}
+                >
+                  <img src={`/models/pc/thumbnails/${category}.webp`} alt="" />
+                  <span className={styles.compactCaption}>
+                    <span className={styles.compactCategory}>{compactLabels[category]}</span>
+                    <span className={styles.compactName}>{productName}</span>
+                  </span>
+                  {part && <i aria-hidden="true">✓</i>}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       <div className={styles.layoutFooter}>
         <div className={styles.layoutHeading}><label htmlFor="pc-layout-range">WIDOK ELEMENTÓW</label><output htmlFor="pc-layout-range">{layoutProgress}%</output></div>

@@ -1,4 +1,5 @@
 import { parseConfigurationDraft, type ConfigurationDraft } from "./drafts.ts";
+import { configurationContentKey, configurationSnapshot } from "./saved-configurations.ts";
 
 export const CONFIGURATION_HANDOFF_KEY = "pcmaker:configuration-handoff:v1";
 export const GUEST_CONFIGURATION_DRAFT_KEY = "pcmaker:guest-configuration-draft:v1";
@@ -47,6 +48,36 @@ export function clearConfigurationHandoff(storage: Storage): void {
   } catch {
     // Keep storage failures from breaking the configurator.
   }
+}
+
+const sameDraft = (a: ConfigurationDraft, b: ConfigurationDraft) =>
+  configurationContentKey(configurationSnapshot(a)) === configurationContentKey(configurationSnapshot(b));
+
+// Keep a tab-specific copy during login. Never replace a different saved guest
+// draft just because the user followed the sign-in link.
+export function prepareConfigurationHandoff(
+  session: Storage | null,
+  local: Storage | null,
+  draft: ConfigurationDraft | null,
+): boolean {
+  if (!draft) {
+    if (session) clearConfigurationHandoff(session);
+    return true;
+  }
+  const saved = local && readGuestConfigurationDraft(local);
+  const availableLocally = saved ? sameDraft(saved.draft, draft) : local && writeGuestConfigurationDraft(local, draft);
+  if (session && writeConfigurationHandoff(session, draft)) return true;
+  if (session) clearConfigurationHandoff(session);
+  return Boolean(availableLocally);
+}
+
+export function consumeConfigurationHandoff(session: Storage, local: Storage | null, handoff: ConfigurationHandoff) {
+  const guest = local && readGuestConfigurationDraft(local);
+  if (local && guest && guest.savedAt <= handoff.savedAt && sameDraft(guest.draft, handoff.draft)) {
+    clearGuestConfigurationDraft(local, guest.raw);
+  }
+  clearConfigurationHandoff(session);
+  return { draft: handoff.draft, hasLocalDraft: Boolean(local && readGuestConfigurationDraft(local)) };
 }
 
 export function writeGuestConfigurationDraft(storage: Storage, draft: ConfigurationDraft): boolean {

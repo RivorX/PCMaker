@@ -49,6 +49,7 @@ export type PcPreviewRuntime = {
   nominalFitDistance: number;
   currentDistance: number;
   zoomMultiplier: number;
+  rememberView: () => void;
   setZoomMultiplier: (value: number, minimum?: number) => void;
   invalidate: () => void;
   applyAppearance: (selected: ComponentCategory[], active: ComponentCategory, fullPreview: boolean) => void;
@@ -367,6 +368,7 @@ export async function createPcPreviewScene(
   const activePointers = new Set<number>();
   const pointerCleanups: Array<() => void> = [];
   let orbitStartHandler: (() => void) | null = null;
+  let trackingManualView = false;
   let resizeFitPending = false;
   let resizeLimitsPending = false;
   let viewportWidth = 1;
@@ -436,7 +438,7 @@ export async function createPcPreviewScene(
     orbit.maxPolarAngle = Math.PI - 0.14;
     orbit.update();
     orbit.saveState();
-    orbitStartHandler = () => { options.onOrbitStart(); requestRender(); };
+    orbitStartHandler = () => { trackingManualView = true; options.onOrbitStart(); requestRender(); };
     orbit.addEventListener("start", orbitStartHandler);
 
     scene.add(new THREE.HemisphereLight(0xdce9f6, 0x182230, isMobileQuality ? 1.05 : 1.1));
@@ -580,14 +582,20 @@ export async function createPcPreviewScene(
       });
     }
 
-    const setGridTargets = (width: number, height: number) => {
+    const gridColumnsForViewport = (width: number, height: number) => {
       const aspect = width / Math.max(1, height);
-      const columns = width < 760 || aspect < 1.08 ? 2 : 4;
+      return aspect >= 1.25 ? 4 : aspect >= 0.8 ? 3 : 2;
+    };
+    const gridCenters = new Map<PcModelCategory, THREE.Vector3>();
+    const gridRight = new THREE.Vector3();
+    const gridUp = new THREE.Vector3();
+    const setGridTargets = (width: number, height: number) => {
+      const columns = gridColumnsForViewport(width, height);
       const rows = Math.ceil(categories.length / columns);
-      const cellWidth = columns === 4 ? 2.12 : 2.08;
-      const cellHeight = columns === 4 ? 1.62 : 1.5;
-      const gapX = columns === 4 ? 0.34 : 0.34;
-      const gapY = columns === 4 ? 0.44 : 0.38;
+      const cellWidth = columns === 2 ? 2.16 : 1.85;
+      const cellHeight = 1.72;
+      const gapX = columns === 2 ? 0.94 : 0.42;
+      const gapY = columns === 4 ? 0.36 : 0.38;
       const inspectionRotations = new Map<PcModelCategory, THREE.Quaternion>([
         ["memory", around(new THREE.Vector3(0, 1, 0), Math.PI / 2)],
         ["gpu", around(new THREE.Vector3(1, 0, 0), -Math.PI / 2)],
@@ -598,14 +606,14 @@ export async function createPcPreviewScene(
         const part = geometry.get(category)!;
         const column = index % columns;
         const row = Math.floor(index / columns);
-        const center = new THREE.Vector3((column - (columns - 1) / 2) * (cellWidth + gapX), ((rows - 1) / 2 - row) * (cellHeight + gapY), 0);
+        const rowLength = Math.min(columns, categories.length - row * columns);
+        const center = new THREE.Vector3((column - (rowLength - 1) / 2) * (cellWidth + gapX), ((rows - 1) / 2 - row) * (cellHeight + gapY), 0);
         const inspectionRotation = inspectionRotations.get(category) ?? new THREE.Quaternion();
         const gridRotation = inspectionRotation.multiply(part.assembled.rotation);
         const gridBounds = part.localBounds.clone().applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(gridRotation));
         const gridSize = gridBounds.getSize(new THREE.Vector3());
-        const scale = Math.min(30, (cellWidth - 0.26) / Math.max(gridSize.x, 0.01), (cellHeight - 0.22) / Math.max(gridSize.y, 0.01));
-        const scaledCenter = part.localCenter.clone().multiplyScalar(scale).applyQuaternion(gridRotation);
-        part.grid.position.copy(center).sub(scaledCenter);
+        const scale = Math.min(42, (cellWidth - 0.14) / Math.max(gridSize.x, 0.01), (cellHeight - 0.12) / Math.max(gridSize.y, 0.01));
+        gridCenters.set(category, center);
         part.grid.rotation.copy(gridRotation);
         part.grid.scale.copy(part.assembled.scale).multiplyScalar(scale);
       });
@@ -717,6 +725,7 @@ export async function createPcPreviewScene(
     const cameraUp = new THREE.Vector3();
     const frontDirection = new THREE.Vector3(0, 0.03, 1).normalize();
     const initialDirection = new THREE.Vector3(4.55, 2.81, 5.2).normalize();
+    const userDirection = initialDirection.clone();
     const focus = new THREE.Vector3();
     const fitPoint = new THREE.Vector3();
     const worldUp = new THREE.Vector3(0, 1, 0);
@@ -725,6 +734,8 @@ export async function createPcPreviewScene(
     const worldSize = new THREE.Vector3();
     const anchor = new THREE.Vector3();
     const desiredDirection = new THREE.Vector3();
+    const directionBlend = new THREE.Quaternion();
+    const directionRotation = new THREE.Quaternion();
     const framingFocus = new THREE.Vector3();
     const previousCameraPosition = new THREE.Vector3();
     const previousOrbitTarget = new THREE.Vector3();
@@ -739,36 +750,43 @@ export async function createPcPreviewScene(
       cameraUp.crossVectors(direction, cameraRight).normalize();
       const halfVerticalFov = Math.atan(Math.tan(cameraHalfFov) / camera.zoom);
       const halfHorizontalFov = Math.atan(Math.tan(halfVerticalFov) * camera.aspect);
-      const inGrid = normalized >= 0.48;
-      const maxLabelWidth = inGrid ? Math.max(0, ...categories.map((category) => options.labelForCategory(category)?.getBoundingClientRect().width ?? 0)) : 0;
-      const maxLabelHeight = inGrid ? Math.max(0, ...categories.map((category) => options.labelForCategory(category)?.getBoundingClientRect().height ?? 0)) : 0;
-      const safeTop = inGrid ? 102 : 68;
-      const safeBottom = inGrid ? 18 + maxLabelHeight * 0.58 : 22;
+      const labelProgress = smoothStep((normalized - 0.75) / 0.1);
+      const inGrid = labelProgress > 0;
+      const mobileViewport = window.matchMedia("(max-width: 760px)").matches;
+      const maxLabelHeight = inGrid && !mobileViewport ? Math.max(0, ...categories.map((category) => options.labelForCategory(category)?.getBoundingClientRect().height ?? 0)) : 0;
+      const safeTop = mobileViewport ? 48 : 64 + 30 * labelProgress;
+      const safeBottom = mobileViewport ? 5 : 12 + maxLabelHeight * 0.58 * labelProgress;
       const safeVerticalFraction = Math.max(0.34, (screenHeight - safeTop - safeBottom) / screenHeight);
-      const safeHorizontalFraction = Math.max(0.44, (width - (inGrid ? maxLabelWidth + 30 : 28)) / width);
+      const horizontalMargin = mobileViewport ? 12 : 28;
+      const safeHorizontalFraction = Math.max(0.44, (width - horizontalMargin) / width);
       const tanHalfHorizontal = Math.tan(halfHorizontalFov) * safeHorizontalFraction;
       const tanHalfVertical = Math.tan(halfVerticalFov) * safeVerticalFraction;
       const verticalOffsetRatio = Math.tan(halfVerticalFov) * (safeTop - safeBottom) / screenHeight;
       let fitDistance = 0.45;
-      for (let cornerIndex = 0; cornerIndex < 8; cornerIndex += 1) {
-        fitPoint.set(
-          cornerIndex & 1 ? worldBounds.max.x : worldBounds.min.x,
-          cornerIndex & 2 ? worldBounds.max.y : worldBounds.min.y,
-          cornerIndex & 4 ? worldBounds.max.z : worldBounds.min.z,
-        ).sub(focus);
-        const depth = fitPoint.dot(direction);
-        const horizontal = Math.abs(fitPoint.dot(cameraRight));
-        const vertical = fitPoint.dot(cameraUp);
-        fitDistance = Math.max(
-          fitDistance,
-          depth + 0.05,
-          depth + horizontal / Math.max(tanHalfHorizontal, 0.001),
-          (vertical + tanHalfVertical * depth) / Math.max(tanHalfVertical + verticalOffsetRatio, 0.001),
-          (-vertical + tanHalfVertical * depth) / Math.max(tanHalfVertical - verticalOffsetRatio, 0.001),
-        );
+      // Fit the individual parts rather than the empty corners of their combined
+      // bounding box. The vertical offset is relative to camera distance.
+      for (const bounds of boundsByCategory.values()) {
+        if (bounds.isEmpty()) continue;
+        for (let cornerIndex = 0; cornerIndex < 8; cornerIndex += 1) {
+          fitPoint.set(
+            cornerIndex & 1 ? bounds.max.x : bounds.min.x,
+            cornerIndex & 2 ? bounds.max.y : bounds.min.y,
+            cornerIndex & 4 ? bounds.max.z : bounds.min.z,
+          ).sub(focus);
+          const depth = fitPoint.dot(direction);
+          const horizontal = Math.abs(fitPoint.dot(cameraRight));
+          const vertical = fitPoint.dot(cameraUp);
+          fitDistance = Math.max(
+            fitDistance,
+            depth + 0.05,
+            depth + horizontal / Math.max(tanHalfHorizontal, 0.001),
+            (vertical + (tanHalfVertical - verticalOffsetRatio) * depth) / Math.max(tanHalfVertical, 0.001),
+            (-vertical + (tanHalfVertical + verticalOffsetRatio) * depth) / Math.max(tanHalfVertical, 0.001),
+          );
+        }
       }
       return {
-        fitDistance: Math.max(fitDistance, worldSize.length() * 0.5) * 1.08,
+        fitDistance: Math.max(fitDistance, worldSize.length() * 0.5) * 1.03,
         halfVerticalFov,
         safeTop,
         safeBottom,
@@ -793,6 +811,8 @@ export async function createPcPreviewScene(
     };
     orbitChangeHandler = () => {
       orbitChangePending = true;
+      // Damping continues to change the view after the pointer is released.
+      if (trackingManualView) userDirection.copy(camera.position).sub(orbit.target).normalize();
       if (!renderingFrame) requestRender();
     };
     orbit.addEventListener("change", orbitChangeHandler);
@@ -890,6 +910,7 @@ export async function createPcPreviewScene(
       nominalFitDistance,
       currentDistance: lastAppliedDistance,
       zoomMultiplier,
+      rememberView: () => userDirection.copy(camera.position).sub(orbit.target).normalize(),
       setZoomMultiplier: (value, minimum = minZoomMultiplier) => { zoomMultiplier = THREE.MathUtils.clamp(value, minimum, maxZoomMultiplier); },
       invalidate: requestRender,
       applyAppearance,
@@ -916,15 +937,31 @@ export async function createPcPreviewScene(
       const layoutChanged = currentProgress !== previousProgress;
       const width = viewportWidth;
       const screenHeight = viewportHeight;
-      const nextGridColumns = width < 760 || width / screenHeight < 1.08 ? 2 : 4;
+      const nextGridColumns = gridColumnsForViewport(width, screenHeight);
       if (nextGridColumns !== gridColumns) {
         gridColumns = setGridTargets(width, screenHeight);
         gridLayoutDirty = true;
       }
+      const startingDirection = options.isManualCamera() ? userDirection : initialDirection;
+      directionRotation.setFromUnitVectors(startingDirection, frontDirection);
+      directionBlend.identity().slerp(directionRotation, gridProgress);
+      desiredDirection.copy(startingDirection).applyQuaternion(directionBlend).normalize();
       const layoutUpdateNeeded = layoutChanged || gridLayoutDirty || !hasAppliedLayout;
       if (layoutUpdateNeeded) {
         hasAppliedLayout = true;
         gridLayoutDirty = false;
+        // Spread the centers in the viewing plane so the far column doesn't
+        // recede into the distance. Keep each part's own inspection rotation.
+        if (normalized > 0.48) {
+          gridRight.crossVectors(worldUp, desiredDirection).normalize();
+          gridUp.crossVectors(desiredDirection, gridRight).normalize();
+          for (const [category, center] of gridCenters) {
+            const part = geometry.get(category)!;
+            part.grid.position.copy(part.localCenter).multiply(part.grid.scale)
+              .applyQuaternion(part.grid.rotation).negate()
+              .addScaledVector(gridRight, center.x).addScaledVector(gridUp, center.y);
+          }
+        }
         applyPcMechanicalLayout(groups, mechanicalPlan, gridPoses, normalized);
         const floorOpacity = 0.45 * (1 - smoothStep((gridProgress - 0.68) / 0.32));
         floorMaterial.opacity = floorOpacity;
@@ -965,11 +1002,13 @@ export async function createPcPreviewScene(
       }
 
       if (options.isAutoFraming() || resizeFitPending) {
+        trackingManualView = false;
         worldBounds.getCenter(focus);
         worldBounds.getSize(worldSize);
-        desiredDirection.copy(initialDirection).lerp(frontDirection, smoothStep(normalized / 0.28)).normalize();
         cameraDirection.copy(camera.position).sub(orbit.target).normalize();
-        cameraDirection.lerp(desiredDirection, 1 - Math.exp(-delta * autoFramingFollowRate)).normalize();
+        directionRotation.setFromUnitVectors(cameraDirection, desiredDirection);
+        directionBlend.identity().slerp(directionRotation, 1 - Math.exp(-delta * autoFramingFollowRate));
+        cameraDirection.applyQuaternion(directionBlend).normalize();
         const { fitDistance, halfVerticalFov, safeTop, safeBottom } = measureFitDistance(cameraDirection, width, screenHeight, normalized);
         nominalFitDistance = Math.max(fitDistance, 0.45);
         zoomMultiplier = THREE.MathUtils.clamp(zoomMultiplier, minZoomMultiplier, maxZoomMultiplier);
@@ -1027,27 +1066,56 @@ export async function createPcPreviewScene(
           }
           labelPositionsInitialized = true;
         } else {
-          const labelAnchors = categories.map((category) => {
+          // Project each part's bounds so captions never obscure the models,
+          // including a neighboring part while the grid is still forming.
+          camera.updateMatrixWorld();
+          type ScreenRect = { left: number; top: number; right: number; bottom: number };
+          const overlaps = (a: ScreenRect, b: ScreenRect) =>
+            a.left < b.right + 3 && a.right > b.left - 3 && a.top < b.bottom + 3 && a.bottom > b.top - 3;
+          const modelRects = new Map<PcModelCategory, ScreenRect>();
+          for (const category of categories) {
             const bounds = boundsByCategory.get(category);
-            if (!bounds) return { x: width / 2, y: screenHeight / 2 };
-            bounds.getCenter(anchor);
-            anchor.y = bounds.min.y - Math.max(0.012, worldSize.y * 0.008);
-            anchor.project(camera);
-            return { x: ((anchor.x + 1) / 2) * width, y: ((1 - anchor.y) / 2) * screenHeight };
-          });
-          for (const [index, category] of categories.entries()) {
+            if (!bounds || bounds.isEmpty()) continue;
+            const rect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+            for (let corner = 0; corner < 8; corner += 1) {
+              anchor.set(
+                corner & 1 ? bounds.max.x : bounds.min.x,
+                corner & 2 ? bounds.max.y : bounds.min.y,
+                corner & 4 ? bounds.max.z : bounds.min.z,
+              ).project(camera);
+              const x = (anchor.x + 1) * width / 2;
+              const y = (1 - anchor.y) * screenHeight / 2;
+              rect.left = Math.min(rect.left, x);
+              rect.right = Math.max(rect.right, x);
+              rect.top = Math.min(rect.top, y);
+              rect.bottom = Math.max(rect.bottom, y);
+            }
+            modelRects.set(category, rect);
+          }
+          const occupied = [...modelRects.values()];
+          // Give the active category priority when there is limited free space.
+          const active = options.activeCategory();
+          const labelOrder = [...categories].sort((a, b) => Number(b === active) - Number(a === active));
+          for (const category of labelOrder) {
             const label = options.labelForCategory(category);
             if (!label) continue;
-            const column = index % gridColumns;
-            const neighborIndex = column > 0 ? index - 1 : index + 1;
-            const neighborGap = Math.abs(labelAnchors[index].x - (labelAnchors[neighborIndex]?.x ?? labelAnchors[index].x));
-            const labelWidth = Math.max(56, Math.min(176, neighborGap - 10));
-            label.style.width = `${labelWidth}px`;
-            label.style.minWidth = "0";
-            const halfLabel = Math.min(labelWidth / 2, width / 2 - 5);
-            const left = THREE.MathUtils.clamp(labelAnchors[index].x, halfLabel + 4, width - halfLabel - 4);
-            label.style.left = `${left}px`;
-            label.style.top = `${labelAnchors[index].y}px`;
+            const model = modelRects.get(category);
+            const { width: labelWidth, height: labelHeight } = label.getBoundingClientRect();
+            if (!model || !labelWidth || !labelHeight) continue;
+            const center = THREE.MathUtils.clamp((model.left + model.right) / 2, labelWidth / 2 + 4, width - labelWidth / 2 - 4);
+            const positions = [model.bottom + 5, model.top - labelHeight - 5];
+            const placement = positions.map((top) => ({
+              left: center - labelWidth / 2, right: center + labelWidth / 2, top, bottom: top + labelHeight,
+            })).find((rect) => rect.top >= 100 && rect.bottom <= screenHeight - 4 &&
+              !occupied.some((other) => overlaps(rect, other)));
+            if (!placement) {
+              label.style.visibility = "hidden";
+              label.style.opacity = "0";
+              continue;
+            }
+            occupied.push(placement);
+            label.style.left = `${center}px`;
+            label.style.top = `${placement.top}px`;
             label.style.opacity = String(revealLabels);
             label.style.visibility = "visible";
           }
